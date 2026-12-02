@@ -199,6 +199,12 @@ def test_removed_text_is_an_exact_substring_of_the_answer():
         "Apply 2 bags per acre. Use urea.",
         "2 मि.ली. प्रति लीटर मिलाएं। फिर दवा छिड़कें।",
         "પ્રતિ લિટર 2 મિ.લી. ભેળવો. પછી દવા છાંટો.",
+        # A brand is the chemical half too: the amount used to stay behind.
+        "Mix 2 ml per litre. Use Confidor.",
+        "Use Confidor. Mix 2 ml per litre.",
+        "- Mix 2 ml per litre.\n- Spray Confidor on the leaves.",
+        "2 मि.ली. प्रति लीटर मिलाएं। कन्फिडोर का छिड़काव करें।",
+        "પ્રતિ લિટર 2 મિ.લી. ભેળવો. કોન્ફિડોર વાપરો.",
     ],
 )
 def test_a_dose_split_across_two_sentences_is_removed(answer):
@@ -297,3 +303,59 @@ def test_fold_leaves_ordinary_text_alone():
     for s in ["Plain ASCII, 10 ml.", "દવાનો છંટકાવ ૩૦ મિલી", "दवा २ ग्राम"]:
         assert guard.fold(s) == s
     assert guard.split_doses(["Mix 2 ml per litre.", "Use imidacloprid."]) == {0, 1}
+
+
+def test_seed_advice_stays_next_to_a_removed_brand():
+    result = guard.check("Sow 20 kg seed per acre. Avoid Confidor near bees.")
+    assert result.removed == ["Avoid Confidor near bees."]
+    assert result.text.startswith("Sow 20 kg seed per acre.")
+
+
+@pytest.mark.parametrize("lang", sorted(guard.NOTES))
+def test_the_guards_own_notes_are_never_half_a_dose(lang):
+    """A second pass paired "*Removed 1 line(s) that gave a chemical dose..." with an
+    amount-only sentence before it, so check(check(x)) != check(x) (Hypothesis, 29 Nov)."""
+    for note in guard.NOTES[lang].values():
+        for sentence in guard.split_sentences(note.format(n=3)):
+            assert guard._is_note(sentence), sentence
+            assert guard.split_doses(["Apply 40 kg per acre.", sentence]) == set()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "0 0 0 % . confidor",  # the example Hypothesis found
+        "Apply 40 kg per acre.\nTry Confidor for aphids.\nKeep the field clean.",
+        "Apply 40 kg per acre. Keep the field clean. Mix 2 ml imidacloprid per pump.",
+    ],
+)
+def test_check_is_idempotent_on_found_examples(answer):
+    once = guard.check(answer)
+    twice = guard.check(once.text)
+    assert twice.text == once.text
+    assert twice.removed == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # A spacing word must never excuse an amount: exempting "apart" or "spacing"
+        # let all of these through (security review, 2 Dec). The guard errs towards
+        # removal over a leak.
+        "Spray imidacloprid. Rows 1 m apart, use 2 ml per litre.",
+        "Spray imidacloprid. Apply 2 ml per litre, plants 1 m apart.",
+        "Spray imidacloprid. Apply 2 ml per litre with 1 m spacing.",
+        "Use mancozeb. Mix 2.5 g per litre, rows 1 m apart.",
+    ],
+)
+def test_a_spacing_word_never_excuses_an_amount(answer):
+    result = guard.check(answer)
+    assert len(result.removed) == 2, result.removed
+    assert not any(ch.isdigit() for ch in result.text.split("*")[0]), result.text
+
+
+def test_plant_spacing_is_not_an_amount_and_stays_next_to_a_brand():
+    """cm is not a dose unit, so spacing never pairs; no exemption list is needed."""
+    result = guard.check("Keep plants 30 cm apart. Avoid Confidor near bees.")
+    assert result.removed == ["Avoid Confidor near bees."]
+    assert result.text.startswith("Keep plants 30 cm apart.")
