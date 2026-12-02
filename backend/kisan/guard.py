@@ -381,12 +381,35 @@ def _quantity_only(sentence: str) -> bool:
 
 def _chemical_only(sentence: str) -> bool:
     # A KVK referral ("before using any chemical, ask your KVK") is advice, not half a dose.
-    sentence = fold(sentence)
+    # A brand is the chemical half too: "Mix 2 ml per litre. Use Confidor." is a dose, and
+    # without this the brand sentence went and the amount stayed.
+    folded = fold(sentence)
     return (
-        bool(CHEMICAL.search(sentence))
-        and not QUANTITY.search(sentence)
-        and not KVK.search(sentence)
+        bool(CHEMICAL.search(folded) or BRAND.search(folded))
+        and not QUANTITY.search(folded)
+        and not KVK.search(folded)
+        and not _is_note(sentence)
     )
+
+
+def _note_pattern() -> re.Pattern[str]:
+    """Every sentence of the guard's own notes, with {n} as any count."""
+    parts = []
+    for language_notes in NOTES.values():
+        for note in language_notes.values():
+            for sentence in split_sentences(note):
+                parts.append(re.escape(sentence.strip()).replace(re.escape("{n}"), r"\d+"))
+    return re.compile("|".join(sorted(parts, key=len, reverse=True)))
+
+
+# The guard's own notes are never half of a dose. Without this, a second pass paired
+# "*Removed 1 line(s) that gave a chemical dose or brand." with an amount-only sentence
+# before it and removed both, so check(check(x)) != check(x).
+NOTE_SENTENCE = _note_pattern()
+
+
+def _is_note(sentence: str) -> bool:
+    return bool(NOTE_SENTENCE.fullmatch(sentence.strip()))
 
 
 def split_doses(sentences: list[str]) -> set[int]:
