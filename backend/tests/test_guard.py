@@ -334,17 +334,3 @@ def test_check_is_idempotent_on_found_examples(answer):
     twice = guard.check(once.text)
     assert twice.text == once.text
     assert twice.removed == []
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        "Keep plants 30 cm apart. Avoid Confidor near bees.",
-        "पौधों के बीच 30 सेमी की दूरी रखें। कन्फिडोर का छिड़काव न करें।",
-        "છોડ વચ્ચે 30 સેમી અંતર રાખો. કોન્ફિડોર ન વાપરો.",
-    ],
-)
-def test_spacing_advice_stays_next_to_a_removed_brand(answer):
-    result = guard.check(answer)
-    assert len(result.removed) == 1, result.removed
-    assert result.text.startswith(guard.split_sentences(answer)[0])

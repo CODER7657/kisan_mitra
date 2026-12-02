@@ -362,12 +362,10 @@ def names_brand(sentence: str) -> bool:
     return bool(BRAND.search(fold(sentence)))
 
 
-# A quantity about seed, water or plant spacing is advice, not a dose: "20 kg seed per
-# acre", "2 litres of water per plant", "keep plants 30 cm apart". Such a sentence never
-# pairs with a chemical or brand one.
+# A quantity about seed or water is advice, not a dose: "20 kg seed per acre",
+# "2 litres of water per plant". Such a sentence never pairs with a chemical one.
 NOT_A_DOSE = re.compile(
-    r"\bseeds?\b|\bwater(?:ing)?\b|\birrigat\w*|\bapart\b|\bspacing\b|beej|paani"
-    r"|बीज|पानी|सिंचाई|दूरी|બીજ|પાણી|પિયત|અંતર",
+    r"\bseeds?\b|\bwater(?:ing)?\b|\birrigat\w*|beej|paani|बीज|पानी|सिंचाई|બીજ|પાણી|પિયત",
     re.IGNORECASE,
 )
 
