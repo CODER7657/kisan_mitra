@@ -341,15 +341,21 @@ def test_check_is_idempotent_on_found_examples(answer):
     [
         # A spacing word must never excuse an amount: exempting "apart" or "spacing"
         # let all of these through (security review, 2 Dec). The guard errs towards
-        # removal, so spacing advice next to a chemical or brand goes too.
+        # removal over a leak.
         "Spray imidacloprid. Rows 1 m apart, use 2 ml per litre.",
         "Spray imidacloprid. Apply 2 ml per litre, plants 1 m apart.",
         "Spray imidacloprid. Apply 2 ml per litre with 1 m spacing.",
         "Use mancozeb. Mix 2.5 g per litre, rows 1 m apart.",
-        "Keep plants 30 cm apart. Avoid Confidor near bees.",
     ],
 )
 def test_a_spacing_word_never_excuses_an_amount(answer):
     result = guard.check(answer)
     assert len(result.removed) == 2, result.removed
     assert not any(ch.isdigit() for ch in result.text.split("*")[0]), result.text
+
+
+def test_plant_spacing_is_not_an_amount_and_stays_next_to_a_brand():
+    """cm is not a dose unit, so spacing never pairs; no exemption list is needed."""
+    result = guard.check("Keep plants 30 cm apart. Avoid Confidor near bees.")
+    assert result.removed == ["Avoid Confidor near bees."]
+    assert result.text.startswith("Keep plants 30 cm apart.")
