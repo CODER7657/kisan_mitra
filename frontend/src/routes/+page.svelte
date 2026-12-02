@@ -327,9 +327,9 @@
 			{#if result.weather}
 				{@const today = new Date()}
 				<div class="weather">
-					<span class="label"
-						>Rain forecast <span class="muted">({result.weather.source})</span></span
-					>
+					<span class="label">
+						Rain forecast <span class="muted">({result.weather.source})</span>
+					</span>
 					<ul class="strip">
 						{#each result.weather.days as d (d.date)}
 							{@const sky = skyForDay(d, today)}
@@ -339,9 +339,9 @@
 								<span class="visually-hidden">{SKY_LABEL[sky]}</span>
 								<span class="date">{d.date}</span>
 								<span class="mm">{d.rain_mm == null ? '–' : `${d.rain_mm} mm`}</span>
-								<span class="muted pct"
-									>{d.rain_chance_pct == null ? '–' : `${d.rain_chance_pct}%`}</span
-								>
+								<span class="muted pct">
+									{d.rain_chance_pct == null ? '–' : `${d.rain_chance_pct}%`}
+								</span>
 							</li>
 						{/each}
 					</ul>
@@ -356,12 +356,12 @@
 				<p class="muted small" role="status">{speechNote}</p>
 			{/if}
 			<div class="actions">
-				<button type="button" class="btn" on:click={readAloud}
-					>{#if speaking}<Square size={22} />Stop reading{:else}<Volume2 size={22} />Read aloud{/if}</button
-				>
-				<button type="button" class="btn secondary" on:click={reset}
-					><RotateCcw size={22} />Ask another question</button
-				>
+				<button type="button" class="btn" on:click={readAloud}>
+					{#if speaking}<Square size={22} />Stop reading{:else}<Volume2 size={22} />Read aloud{/if}
+				</button>
+				<button type="button" class="btn secondary" on:click={reset}>
+					<RotateCcw size={22} />Ask another question
+				</button>
 			</div>
 		</section>
 	{:else}
@@ -377,9 +377,9 @@
 						<button type="button" class="btn rec on" on:click={stopRecording}>
 							<Square class="rec-icon" size={20} />Stop recording
 						</button>
-						<span class="status" aria-live="polite"
-							>Recording {formatDuration(now - recordStart)}</span
-						>
+						<span class="status" aria-live="polite">
+							Recording {formatDuration(now - recordStart)}
+						</span>
 					{:else}
 						<button type="button" class="btn rec" on:click={startRecording}>
 							<Mic class="rec-icon" size={22} />{audioBlob ? 'Record again' : 'Speak your question'}
@@ -402,9 +402,9 @@
 			<hr class="sep" />
 
 			<fieldset class="step">
-				<legend
-					><span class="num">2</span>Photo of the crop <span class="muted">(optional)</span></legend
-				>
+				<legend>
+					<span class="num">2</span>Photo of the crop <span class="muted">(optional)</span>
+				</legend>
 				<input
 					type="file"
 					id="image"
@@ -414,9 +414,9 @@
 					bind:files={imageFile}
 				/>
 				<div class="photo-row">
-					<label for="image" class="btn secondary"
-						><Camera size={22} />{imageFile?.[0] ? 'Change photo' : 'Take or choose photo'}</label
-					>
+					<label for="image" class="btn secondary">
+						<Camera size={22} />{imageFile?.[0] ? 'Change photo' : 'Take or choose photo'}
+					</label>
 					<span class="status">{imageFile?.[0]?.name || 'No photo'}</span>
 				</div>
 			</fieldset>
