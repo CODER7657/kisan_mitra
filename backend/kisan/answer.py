@@ -11,7 +11,6 @@ import base64
 import time
 from typing import TypedDict
 
-from openai import NOT_GIVEN
 from openai.types.chat import ChatCompletionContentPartParam, ChatCompletionMessageParam
 
 from . import config, guard
@@ -77,12 +76,17 @@ class Answer(TypedDict):
 
 
 def transcribe(p: config.Provider, audio: bytes, filename: str, language: str | None) -> str:
-    text = config.client(p).audio.transcriptions.create(
-        model=p.asr_model,
-        file=(filename, audio),
-        response_format="text",
-        language=language if language is not None and language in LANGUAGE_NAMES else NOT_GIVEN,
-    )
+    # Leave `language` out rather than pass a sentinel: openai 2.x types it as
+    # `str | Omit`, and the 1.x "not given" sentinel no longer type-checks (Dependabot #66).
+    transcriptions = config.client(p).audio.transcriptions
+    if language is not None and language in LANGUAGE_NAMES:
+        text = transcriptions.create(
+            model=p.asr_model, file=(filename, audio), response_format="text", language=language
+        )
+    else:
+        text = transcriptions.create(
+            model=p.asr_model, file=(filename, audio), response_format="text"
+        )
     return (text if isinstance(text, str) else getattr(text, "text", "")).strip()
 
 

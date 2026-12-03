@@ -185,8 +185,6 @@ def test_only_groq_gpt_oss_gets_low_reasoning_effort(monkeypatch, model, extra_b
 
 @pytest.mark.parametrize(("language", "sent"), [("hi", "hi"), ("xx", None), (None, None)])
 def test_transcribe_sends_only_a_known_language(monkeypatch, language, sent):
-    import openai
-
     from kisan import answer, config
 
     calls = {}
@@ -197,6 +195,6 @@ def test_transcribe_sends_only_a_known_language(monkeypatch, language, sent):
     asr = calls["asr"]
     assert asr["response_format"] == "text" and asr["file"] == ("q.wav", b"RIFF0000WAVE")
     if sent is None:
-        assert asr["language"] is openai.NOT_GIVEN  # the SDK leaves it out of the request
+        assert "language" not in asr  # left out, so the SDK sends no language field
     else:
         assert asr["language"] == sent
