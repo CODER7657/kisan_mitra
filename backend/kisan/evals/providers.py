@@ -198,31 +198,33 @@ def discover_provider_summaries(
     """Discover configured EVAL_<NAME>_* providers without propagating API key values."""
     source = os.environ if env is None else env
     found: dict[str, ProviderSummary | str] = {}
-    for key in sorted(source):
-        match = _ENV_BASE_URL_RE.match(key)
+    for var_name in sorted(source):
+        match = _ENV_BASE_URL_RE.match(var_name)
         if not match:
             continue
-        name = match.group(1).lower()
-        prefix = f"EVAL_{name.upper()}"
-        base_url_var = f"{prefix}_BASE_URL"
-        api_key_var = f"{prefix}_API_KEY"
-        model_var = f"{prefix}_MODEL"
+        provider_id = match.group(1).lower()
+        prefix = f"EVAL_{provider_id.upper()}"
+        url_env = f"{prefix}_BASE_URL"
+        required_env = f"{prefix}_API_KEY"
+        model_env = f"{prefix}_MODEL"
         try:
-            base_url = validate_base_url(source.get(base_url_var, ""), base_url_var)
+            base_url = validate_base_url(source.get(url_env, ""), url_env)
             host = urlsplit(base_url).hostname or ""
             loopback = is_loopback_host(host)
-            has_key = bool(source.get(api_key_var, "").strip())
-            if not loopback and not has_key:
-                raise ProviderError(f"{api_key_var} is required for non-loopback provider {name!r}")
-            default_model = source.get(model_var, "").strip() or None
-            found[name] = ProviderSummary(
-                name=name,
+            configured = bool(source.get(required_env, "").strip())
+            if not loopback and not configured:
+                raise ProviderError(
+                    f"{required_env} is required for non-loopback provider {provider_id!r}"
+                )
+            default_model = source.get(model_env, "").strip() or None
+            found[provider_id] = ProviderSummary(
+                name=provider_id,
                 base_url=base_url,
                 default_model=default_model,
                 loopback=loopback,
             )
         except ProviderError as exc:
-            found[name] = str(exc)
+            found[provider_id] = str(exc)
     return found
 
 
