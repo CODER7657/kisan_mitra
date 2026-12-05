@@ -3,17 +3,21 @@
 
     python3 .github/scripts/leak_guard.py BASE HEAD [--allow-ref REF]
 
-Checks every file added or changed between BASE and HEAD:
+Checks everything BASE..HEAD adds (BASE is reduced to the merge-base first):
 
 - model files (weights, adapters, checkpoints) by extension;
 - files over LEAK_GUARD_MAX_MB (default 20);
-- added lines and file paths containing a term from LEAK_DENYLIST (newline-separated,
-  case-insensitive, `#` comments allowed). The terms come from a repository secret and
-  are never printed: a finding names the file and line, not the term.
+- private terms from LEAK_DENYLIST (newline-separated, case-insensitive, `#` comments
+  allowed) in file paths, added lines of text files, the raw bytes of binary and
+  oversized files (as UTF-8 and UTF-16), commit messages, and the pull request title
+  and body (env PR_TITLE, PR_BODY). Long terms also match with spacing and punctuation
+  removed, so "Foo  Bar" and "Foo.Bar" hit "foo bar". The terms come from a secret and
+  are never printed: a finding names the file and line or the commit, not the term.
+  Not covered: text inside compressed formats (docx, xlsx, zipped or deflated PDF).
 
-Paths listed in `.github/leak-guard-allow.txt` skip the extension and size checks (never
-the term check). The list is read from --allow-ref (the default branch in CI), so a pull
-request can't allow-list its own file.
+Paths listed in `.github/leak-guard-allow.txt` skip the extension and size checks, never
+the term check. The list is read from --allow-ref (the default branch in CI), so a pull
+request can't allow-list its own file. Submodule entries are skipped.
 
 Exit codes: 0 clean, 1 findings, 2 usage or git error.
 """
@@ -35,6 +39,12 @@ ALLOW_FILE = ".github/leak-guard-allow.txt"
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 ZERO_SHA = re.compile(r"^0+$")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+GITLINK = "160000"
+# Terms at least this long (after normalising) also match with separators removed.
+# Shorter ones would hit across word boundaries in ordinary prose.
+MIN_NORMALISED = 12
+# Raw-byte scans above this size are skipped with a warning (memory on the runner).
+MAX_RAW_SCAN = 512 * 1024 * 1024
 
 
 class GitError(RuntimeError):
@@ -44,10 +54,12 @@ class GitError(RuntimeError):
 @dataclass(frozen=True)
 class Finding:
     kind: str
-    path: str
+    path: str = ""
     line: int | None = None
 
     def annotation(self) -> str:
+        if not self.path:
+            return f"::error::leak-guard: {self.kind}"
         where = f"file={escape_property(self.path)}" + (f",line={self.line}" if self.line else "")
         return f"::error {where}::leak-guard: {self.kind}"
 
@@ -59,26 +71,23 @@ def escape_property(value: str) -> str:
     return value
 
 
-def git(*args: str) -> str:
+def git_bytes(*args: str) -> bytes:
     result = subprocess.run(
         ["git", "--literal-pathspecs", "-c", "core.quotepath=off", *args],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+        capture_output=True, timeout=120, check=False,
     )
     if result.returncode != 0:
-        raise GitError(f"git {' '.join(args)}: {result.stderr.strip()}")
+        stderr = result.stderr.decode("utf-8", "replace").strip()
+        raise GitError(f"git {' '.join(args)}: {stderr}")
     return result.stdout
 
 
-def resolve_base(base: str, head: str) -> str:
-    """Where HEAD's changes start.
+def git(*args: str) -> str:
+    return git_bytes(*args).decode("utf-8", "replace")
 
-    A push that creates a branch reports an all-zero `before`: compare with nothing.
-    Otherwise use the merge-base, so commits that landed on the base after the branch
-    was cut are not mistaken for the branch's own changes.
-    """
-    if not base or ZERO_SHA.match(base):
-        return EMPTY_TREE
-    return git("merge-base", base, head).strip()
+
+def normalise(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text.casefold())
 
 
 def parse_terms(raw: str | None) -> list[str]:
@@ -88,6 +97,35 @@ def parse_terms(raw: str | None) -> list[str]:
         if term and not term.startswith("#"):
             terms.append(term.casefold())
     return terms
+
+
+class Terms:
+    """Case-insensitive matching; long terms also match with separators removed."""
+
+    def __init__(self, raw: str | None):
+        self.plain = parse_terms(raw)
+        self.joined = sorted({n for n in map(normalise, self.plain) if len(n) >= MIN_NORMALISED})
+        self.encoded = [
+            form for t in self.plain if t.isascii()
+            for form in (t.encode("utf-8"), t.encode("utf-16-le"))
+        ]
+
+    def __bool__(self) -> bool:
+        return bool(self.plain)
+
+    def in_text(self, text: str) -> bool:
+        lowered = text.casefold()
+        if any(t in lowered for t in self.plain):
+            return True
+        if self.joined:
+            squeezed = normalise(text)
+            return any(t in squeezed for t in self.joined)
+        return False
+
+    def in_bytes(self, data: bytes) -> bool:
+        lowered = data.lower()  # ASCII letters only, which is also right for UTF-16LE
+        return any(t in lowered for t in self.encoded) or self.in_text(
+            data.decode("utf-8", "ignore"))
 
 
 def parse_allow(raw: str) -> set[str]:
@@ -110,9 +148,34 @@ def read_allow(ref: str | None) -> set[str]:
         return set()
 
 
-def changed_files(base: str, head: str) -> list[str]:
-    out = git("diff", "--name-only", "--no-renames", "--diff-filter=ACMR", "-z", base, head)
-    return [p for p in out.split("\0") if p]
+def resolve_base(base: str, head: str) -> str:
+    """Where HEAD's changes start.
+
+    A push that creates a branch reports an all-zero `before`: compare with nothing.
+    Otherwise use the merge-base, so commits that landed on the base after the branch
+    was cut are not mistaken for the branch's own changes. If BASE is unknown here (a
+    force-push left it orphaned), scan everything rather than nothing.
+    """
+    if not base or ZERO_SHA.match(base):
+        return EMPTY_TREE
+    try:
+        return git("merge-base", base, head).strip()
+    except GitError:
+        print(f"::warning::leak-guard: base {base[:12]} is not in this clone; "
+              "checking the whole tree instead")
+        return EMPTY_TREE
+
+
+def changed_files(base: str, head: str) -> list[tuple[str, bool]]:
+    """(path, is_binary) for added or changed files, submodules left out."""
+    raw = git("diff", "--raw", "-z", "--no-renames", "--diff-filter=ACMR", "--no-abbrev",
+              base, head).split("\0")
+    paths = [raw[i + 1] for i in range(0, len(raw) - 1, 2)
+             if raw[i].startswith(":") and raw[i].split()[1] != GITLINK]
+    numstat = git("diff", "--numstat", "-z", "--no-renames", "--no-textconv",
+                  "--diff-filter=ACMR", base, head).split("\0")
+    binary = {entry.split("\t", 2)[2] for entry in numstat if entry.startswith("-\t-\t")}
+    return [(path, path in binary) for path in paths]
 
 
 def blob_size(head: str, path: str) -> int:
@@ -120,15 +183,17 @@ def blob_size(head: str, path: str) -> int:
 
 
 def added_lines(base: str, head: str, path: str):
-    """(line number in HEAD, text) for every added line of one file; none for binaries.
+    """(line number in HEAD, text) for every added line of one text file.
 
     One diff per file, addressed by its exact path, so names with spaces, quotes or
-    non-ASCII characters never have to be parsed back out of diff headers.
+    non-ASCII characters never have to be parsed back out of diff headers. Split on
+    "\\n" only: str.splitlines() also breaks on \\r, \\f and U+2028, and the piece after
+    such a break would not start with "+" and would go unchecked.
     """
     diff = git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
                "-U0", base, head, "--", path)
     lineno, in_hunk = 0, False
-    for line in diff.splitlines():
+    for line in diff.split("\n"):
         if line.startswith("@@"):
             match = HUNK.match(line)
             lineno, in_hunk = (int(match.group(1)), True) if match else (0, False)
@@ -137,23 +202,47 @@ def added_lines(base: str, head: str, path: str):
             lineno += 1
 
 
-def check(base: str, head: str, terms: list[str], allow: set[str], max_bytes: int) -> list[Finding]:
+def commit_messages(base: str, head: str):
+    revs = [head] if base == EMPTY_TREE else [f"{base}..{head}"]
+    out = git("log", "--format=%H%x00%B%x1e", *revs)
+    for record in out.split("\x1e"):
+        sha, _, message = record.strip("\n").partition("\0")
+        if sha:
+            yield sha, message
+
+
+def check(base: str, head: str, terms: Terms, allow: set[str], max_bytes: int,
+          pr_text: str = "") -> list[Finding]:
     base = resolve_base(base, head)
     findings: list[Finding] = []
-    for path in changed_files(base, head):
-        lowered = path.casefold()
-        if any(t in lowered for t in terms):
+    for path, is_binary in changed_files(base, head):
+        if terms and terms.in_text(path):
             findings.append(Finding("file path contains a private term", path))
-        oversized = blob_size(head, path) > max_bytes
+        size = blob_size(head, path)
+        oversized = size > max_bytes
         if path not in allow:
-            if lowered.endswith(WEIGHT_EXTENSIONS):
+            if path.casefold().endswith(WEIGHT_EXTENSIONS):
                 findings.append(Finding("model file (weights, adapter or checkpoint)", path))
             elif oversized:
                 findings.append(Finding(f"file over {max_bytes / (1024 * 1024):g} MB", path))
-        if terms and not oversized:
+        if not terms:
+            continue
+        if is_binary or oversized:
+            if size > MAX_RAW_SCAN:
+                print(f"::warning file={escape_property(path)}::leak-guard: too large to "
+                      "scan for terms")
+            elif terms.in_bytes(git_bytes("cat-file", "blob", f"{head}:{path}")):
+                findings.append(Finding("file contains a private term", path))
+        else:
             for lineno, text in added_lines(base, head, path):
-                if any(t in text.casefold() for t in terms):
+                if terms.in_text(text):
                     findings.append(Finding("added line contains a private term", path, lineno))
+    if terms:
+        for sha, message in commit_messages(base, head):
+            if terms.in_text(message):
+                findings.append(Finding(f"commit message of {sha[:12]} contains a private term"))
+        if pr_text and terms.in_text(pr_text):
+            findings.append(Finding("pull request title or description contains a private term"))
     return findings
 
 
@@ -164,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-ref", help="read the allow-list from this ref")
     args = parser.parse_args(argv)
 
-    terms = parse_terms(os.environ.get("LEAK_DENYLIST"))
+    terms = Terms(os.environ.get("LEAK_DENYLIST"))
     try:
         max_bytes = int(float(os.environ.get("LEAK_GUARD_MAX_MB", "20")) * 1024 * 1024)
         if max_bytes <= 0:
@@ -175,9 +264,11 @@ def main(argv: list[str] | None = None) -> int:
     if not terms:
         print("::warning::leak-guard: no LEAK_DENYLIST here (Dependabot run, or a repo "
               "that keeps no denylist); only file type and size were checked")
+    pr_text = "\n".join(os.environ.get(k, "") for k in ("PR_TITLE", "PR_BODY")).strip()
 
     try:
-        findings = check(args.base, args.head, terms, read_allow(args.allow_ref), max_bytes)
+        findings = check(args.base, args.head, terms, read_allow(args.allow_ref), max_bytes,
+                         pr_text)
     except (GitError, subprocess.TimeoutExpired, ValueError) as error:
         print(f"leak-guard: {error}", file=sys.stderr)
         return 2
@@ -186,7 +277,8 @@ def main(argv: list[str] | None = None) -> int:
         print(finding.annotation())
     if findings:
         print(f"leak-guard: {len(findings)} finding(s). Remove them; ask the repo owner "
-              "before allow-listing a file.")
+              "before allow-listing a file. A term in a commit message needs that commit "
+              "reworded (rebase), not a new commit.")
         return 1
     print("leak-guard: clean")
     return 0
