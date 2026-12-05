@@ -1,22 +1,21 @@
 name: leak-guard
 
-# Blocks model weights, files over 20 MB, and private terms (a list kept in the
-# LEAK_DENYLIST secret) from reaching this repository. Script and tests:
-# .github/scripts/leak_guard.py. Files that may skip the type and size checks:
-# .github/leak-guard-allow.txt, read from the default branch only.
+# Blocks model weights, files over 20 MB, and private terms from reaching this
+# repository. Script and tests: .github/scripts/leak_guard.py. Files that may skip
+# the type and size checks: .github/leak-guard-allow.txt, read from the default
+# branch only.
 #
-# Why pull_request_target: the denylist is a secret, and a `pull_request` run uses
-# the workflow as the PR branch has it, so a PR could edit this file and print the
-# secret. pull_request_target always runs the base branch's copy of this file and
-# of the script. The PR's commits are fetched and diffed as data; nothing from the
-# PR is executed, installed or sourced. Keep it that way: never add a step here
-# that runs code from the checked-out tree.
-#
-# Why the `leak-guard` environment: the secret lives there, and the environment
-# only admits the default branch. A workflow on any other branch (a pushed branch,
-# or a PR aimed at a branch someone controls) is refused before it starts.
+# Two halves, because the term list is a secret:
+# - Pull requests: the `leak-guard` job below checks file types and sizes with no
+#   secrets. When it finishes, leak-guard-terms.yml (a workflow_run, so always the
+#   default branch's copy) checks the private terms and posts the
+#   `leak-guard-terms` status on the PR.
+# - Pushes to the default branch: `leak-guard-main` runs the full check.
+# The secret lives in the `leak-guard` environment, which only the default branch
+# may use; a workflow on any other branch is refused before it starts.
+# (pull_request_target is blocked by default on public repositories; don't use it.)
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
     branches: [main]
   push:
@@ -29,30 +28,45 @@ concurrency:
   group: leak-guard-${{ github.event.pull_request.number || github.ref }}
   # Only PR runs are cancelled by a newer one. Each push to the default branch checks
   # its own before..after range, so cancelling one would leave those commits unchecked.
-  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   leak-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: check file types and sizes
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git show "origin/${DEFAULT_BRANCH}:.github/scripts/leak_guard.py" > "$RUNNER_TEMP/leak_guard.py"
+          python3 "$RUNNER_TEMP/leak_guard.py" "$BASE" "$HEAD" --allow-ref "origin/${DEFAULT_BRANCH}"
+
+  leak-guard-main:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: leak-guard
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: check the changes
         env:
           LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          # Read by the script from the environment, never interpolated into the shell.
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # The script comes from the default branch, never from the PR.
-          git show "origin/${DEFAULT_BRANCH}:.github/scripts/leak_guard.py" > "$RUNNER_TEMP/leak_guard.py"
-          python3 "$RUNNER_TEMP/leak_guard.py" "$BASE" "$HEAD" --allow-ref "origin/${DEFAULT_BRANCH}"
+          python3 .github/scripts/leak_guard.py "$BASE" "$HEAD" --allow-ref "origin/${DEFAULT_BRANCH}"

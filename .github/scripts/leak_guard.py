@@ -303,8 +303,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not terms:
         print(
-            "::warning::leak-guard: no LEAK_DENYLIST here (Dependabot run, or a repo "
-            "that keeps no denylist); only file type and size were checked"
+            "::warning::leak-guard: no LEAK_DENYLIST in this run (a pull request run, whose "
+            "terms leak-guard-terms checks); only file type and size were checked"
         )
     pr_text = "\n".join(os.environ.get(k, "") for k in ("PR_TITLE", "PR_BODY")).strip()
 

@@ -140,7 +140,7 @@ def test_without_denylist_only_type_and_size_are_checked(repo, monkeypatch, caps
     monkeypatch.delenv("LEAK_DENYLIST")
     base = change(repo, {"a.md": "SecretModel\n"})
     assert run(base) == 0
-    assert "no LEAK_DENYLIST here" in capsys.readouterr().out
+    assert "no LEAK_DENYLIST in this run" in capsys.readouterr().out
     base = change(repo, {"m.pt": b"\x00"})
     assert run(base) == 1
 

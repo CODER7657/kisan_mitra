@@ -1,0 +1,79 @@
+name: leak-guard-terms
+
+# The private-term half of leak-guard for pull requests (see leak-guard.yml).
+#
+# A workflow_run always runs the default branch's copy of this file, so a pull
+# request can't change what runs here. The PR's commits are fetched and diffed as
+# data; the script comes from the default-branch checkout. Nothing from the PR is
+# executed. The term list comes from the `leak-guard` environment, which only the
+# default branch may use. PR title and body reach the script through the
+# environment, never the shell. The result is the `leak-guard-terms` commit status.
+on:
+  workflow_run:
+    workflows: [leak-guard]
+    types: [completed]
+
+permissions:
+  contents: read
+  statuses: write
+  pull-requests: read
+
+concurrency:
+  group: leak-guard-terms-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  terms:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: leak-guard
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: mark pending
+        run: |
+          gh api "repos/${REPO}/statuses/${HEAD_SHA}" -f state=pending -f context=leak-guard-terms \
+            -f description="checking private terms" -f target_url="$RUN_URL" > /dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: check the pull request
+        id: check
+        env:
+          LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --quiet origin "$HEAD_SHA"
+          # Same-repo PRs carry their number in the event; fork PRs are found by search.
+          if [ -z "$PR_NUMBER" ]; then
+            PR_NUMBER="$(gh pr list --repo "$REPO" --state open --search "$HEAD_SHA" \
+              --json number --jq '.[0].number // empty')"
+          fi
+          text=""
+          if [ -n "$PR_NUMBER" ]; then
+            text="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json title,body \
+              --jq '(.title // "") + "\n" + (.body // "")')"
+          else
+            echo "::warning::leak-guard-terms: no open PR found for ${HEAD_SHA}; title and body not checked"
+          fi
+          PR_TITLE="$text" python3 .github/scripts/leak_guard.py "origin/${DEFAULT_BRANCH}" "$HEAD_SHA" \
+            --allow-ref "origin/${DEFAULT_BRANCH}"
+      - name: report
+        if: always()
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          case "$OUTCOME" in
+            success) state=success; desc="no private terms" ;;
+            failure) state=failure; desc="private terms or a check error: open the run" ;;
+            *) state=error; desc="the check did not run" ;;
+          esac
+          gh api "repos/${REPO}/statuses/${HEAD_SHA}" -f state="$state" -f context=leak-guard-terms \
+            -f description="$desc" -f target_url="$RUN_URL" > /dev/null
