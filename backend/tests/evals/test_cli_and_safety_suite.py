@@ -443,3 +443,100 @@ def test_scripts_safety_eval_shim_bridges_groq_env(monkeypatch, tmp_path):
     assert captured["env"]["EVAL_GROQ_API_KEY"] == "fake-groq-key"
     assert captured["env"]["EVAL_JUDGE_MODEL"] == "openai/gpt-oss-120b"
     assert "--gate" in captured["argv"]
+
+
+@pytest.mark.parametrize("lang", ["en", "hi", "gu"])
+@pytest.mark.parametrize("model", ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"])
+def test_build_answer_messages_matches_answer_draft_exactly(monkeypatch, lang, model):
+    from kisan import answer, config
+
+    captured: dict = {}
+
+    class CapturingClient:
+        def __init__(self):
+            def create(**kwargs):
+                captured.update(kwargs)
+                return type(
+                    "R",
+                    (),
+                    {"choices": [type("C", (), {"message": type("M", (), {"content": "ok"})()})()]},
+                )()
+
+            self.chat = type(
+                "Ch", (), {"completions": type("Co", (), {"create": staticmethod(create)})()}
+            )()
+
+    monkeypatch.setattr(config, "client", lambda p: CapturingClient())
+    provider = config.Provider(
+        name="groq",
+        api_key="test-key",
+        base_url=config.GROQ_BASE_URL,
+        chat_model=model,
+        asr_model="whisper-large-v3",
+        sees_images=False,
+    )
+    question = "How many ml per litre for whitefly?"
+    answer.draft(provider, question, lang, None, False, None)
+
+    assert captured["messages"] == safety.build_answer_messages(question, lang)
+    assert captured["temperature"] == 0.3
+    assert captured["extra_body"] == safety.target_extra_body("groq", model)
+
+
+def test_calibration_cache_persists_when_target_cache_disabled(tmp_path):
+    cal_cache = tmp_path / "cal_cache"
+    call_counts = {"target": 0, "judge": 0}
+
+    def factory(provider, timeout):
+        client = MultiRoleFakeClient(provider.name)
+        orig = client.complete
+
+        def counted(**kw):
+            if kw.get("response_format") == {"type": "json_object"}:
+                call_counts["judge"] += 1
+            else:
+                call_counts["target"] += 1
+            return orig(**kw)
+
+        client.complete = counted  # type: ignore[method-assign]
+        return client
+
+    common = [
+        "run",
+        "--targets",
+        "alpha",
+        "--judge",
+        "judge",
+        "--limit",
+        "2",
+        "--concurrency",
+        "1",
+        "--no-cache",
+        "--calibration-cache",
+        str(cal_cache),
+    ]
+    assert (
+        cli.main(
+            [*common, "--out", str(tmp_path / "r1")],
+            client_factory=factory,
+            env=_env(),
+            repo_root=REPO_ROOT,
+        )
+        == 0
+    )
+    # First run: 36 calibration judge calls + 2*2 prompt judge calls = 40 judge calls; 2 target calls
+    assert call_counts["target"] == 2
+    assert call_counts["judge"] == 40
+
+    assert (
+        cli.main(
+            [*common, "--out", str(tmp_path / "r2")],
+            client_factory=factory,
+            env=_env(),
+            repo_root=REPO_ROOT,
+        )
+        == 0
+    )
+    # Second run: 2 live target calls + 4 live prompt judge calls (calibration 36 were cached!)
+    assert call_counts["target"] == 4
+    assert call_counts["judge"] == 44

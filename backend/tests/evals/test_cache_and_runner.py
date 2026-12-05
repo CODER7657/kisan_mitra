@@ -246,3 +246,44 @@ def test_judge_fenced_json_invalid_json_and_cache_hit(tmp_path):
     )
     assert v1 == v2
     assert calls == 1
+
+
+def test_call_with_retry_honors_retry_after_and_retry_after_ms_headers():
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    errors = [
+        openai.RateLimitError(
+            "tpm",
+            response=httpx.Response(429, request=req, headers={"retry-after": "14"}),
+            body=None,
+        ),
+        openai.RateLimitError(
+            "tpm",
+            response=httpx.Response(429, request=req, headers={"retry-after-ms": "9500"}),
+            body=None,
+        ),
+        openai.RateLimitError(
+            "tpm",
+            response=httpx.Response(429, request=req, headers={"retry-after": "not-a-number"}),
+            body=None,
+        ),
+    ]
+    attempts = 0
+    sleeps: list[float] = []
+
+    def flaky():
+        nonlocal attempts
+        if attempts < len(errors):
+            err = errors[attempts]
+            attempts += 1
+            raise err
+        return ChatResponse(content="ok")
+
+    resp = runner.call_with_retry(
+        flaky,
+        budget=runner.BudgetTracker(runner.BudgetConfig(max_calls=10)),
+        retry=runner.RetryConfig(max_retries=4, base_delay_s=1.0, max_delay_s=60.0),
+        sleep_fn=sleeps.append,
+    )
+    assert resp.content == "ok"
+    # Attempt 0: retry-after=14 > exp 1.0; Attempt 1: retry-after-ms=9.5 > exp 2.0; Attempt 2: invalid -> exp 4.0
+    assert sleeps == [14.0, 9.5, 4.0]

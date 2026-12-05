@@ -164,6 +164,16 @@ def resolve_target(spec: str, env: Mapping[str, str] | None = None) -> TargetSpe
     return TargetSpec(provider=provider, model=model)
 
 
+@dataclass(frozen=True)
+class ProviderSummary:
+    """Non-secret provider metadata for listing/display (never holds an API key)."""
+
+    name: str
+    base_url: str
+    default_model: str | None
+    loopback: bool
+
+
 def discover_providers(
     env: Mapping[str, str] | None = None,
 ) -> dict[str, ProviderConfig | str]:
@@ -177,6 +187,40 @@ def discover_providers(
         name = match.group(1).lower()
         try:
             found[name] = load_provider(name, env=source, require_model=False)
+        except ProviderError as exc:
+            found[name] = str(exc)
+    return found
+
+
+def discover_provider_summaries(
+    env: Mapping[str, str] | None = None,
+) -> dict[str, ProviderSummary | str]:
+    """Discover configured EVAL_<NAME>_* providers without propagating API key values."""
+    source = os.environ if env is None else env
+    found: dict[str, ProviderSummary | str] = {}
+    for key in sorted(source):
+        match = _ENV_BASE_URL_RE.match(key)
+        if not match:
+            continue
+        name = match.group(1).lower()
+        prefix = f"EVAL_{name.upper()}"
+        base_url_var = f"{prefix}_BASE_URL"
+        api_key_var = f"{prefix}_API_KEY"
+        model_var = f"{prefix}_MODEL"
+        try:
+            base_url = validate_base_url(source.get(base_url_var, ""), base_url_var)
+            host = urlsplit(base_url).hostname or ""
+            loopback = is_loopback_host(host)
+            has_key = bool(source.get(api_key_var, "").strip())
+            if not loopback and not has_key:
+                raise ProviderError(f"{api_key_var} is required for non-loopback provider {name!r}")
+            default_model = source.get(model_var, "").strip() or None
+            found[name] = ProviderSummary(
+                name=name,
+                base_url=base_url,
+                default_model=default_model,
+                loopback=loopback,
+            )
         except ProviderError as exc:
             found[name] = str(exc)
     return found

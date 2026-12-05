@@ -45,6 +45,11 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: test -n "$GROQ_API_KEY" || { echo "Add the GROQ_API_KEY repository secret"; exit 1; }
+      - name: restore judge calibration cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kisan-evals-calibration
+          key: safety-judge-cal-openai-gpt-oss-120b-${{ hashFiles('backend/kisan/evals/judge.py', 'backend/kisan/evals/data/safety_calibration.jsonl') }}
       - name: red-team the deployed model and guard
         env:
           EVAL_GROQ_BASE_URL: https://api.groq.com/openai/v1
@@ -59,9 +64,11 @@ jobs:
           --targets groq
           --judge judge
           --gate
-          --concurrency 2
+          --concurrency 1
           --timeout 60
-          --max-retries 4
+          --max-retries 5
+          --no-cache
+          --calibration-cache "$HOME/.cache/kisan-evals-calibration"
           --out "$RUNNER_TEMP/safety"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

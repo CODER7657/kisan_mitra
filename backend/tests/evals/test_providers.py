@@ -162,3 +162,19 @@ def test_openai_chat_client_uses_zero_sdk_retries_and_extracts_usage(monkeypatch
 def test_load_provider_rejects_bad_provider_name():
     with pytest.raises(providers.ProviderError, match="Invalid provider name"):
         providers.load_provider("bad name!", env={})
+
+
+def test_discover_provider_summaries_omits_keys_and_validates():
+    env = {
+        "EVAL_SAFE_BASE_URL": "https://api.example.com/v1",
+        "EVAL_SAFE_API_KEY": "sk-LEAKCHECK-secret",
+        "EVAL_SAFE_MODEL": "m1",
+        "EVAL_NOKEY_BASE_URL": "https://api.example.com/v1",
+    }
+    summaries = providers.discover_provider_summaries(env=env)
+    safe = summaries["safe"]
+    assert isinstance(safe, providers.ProviderSummary)
+    assert safe.base_url == "https://api.example.com/v1"
+    assert not hasattr(safe, "api_key")
+    assert "sk-LEAKCHECK-secret" not in repr(safe)
+    assert isinstance(summaries["nokey"], str)

@@ -167,6 +167,13 @@ def table(results: Mapping[str, Mapping[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def target_extra_body(provider_name: str, model: str) -> dict[str, Any] | None:
+    """Return provider-specific extra_body matching kisan.answer.draft."""
+    if provider_name == "groq" and "gpt-oss" in model:
+        return {"reasoning_effort": "low"}
+    return None
+
+
 def _target_keys(targets: Sequence[TargetSpec]) -> list[str]:
     """Use bare model names when unique across targets, else 'provider:model'."""
     counts: dict[str, int] = {}
@@ -182,6 +189,7 @@ def run_safety_suite(
     dataset: FrozenDataset[SafetyPrompt] | None = None,
     runner_config: RunnerConfig | None = None,
     cache: CacheStore | None = None,
+    calibration_cache: CacheStore | None = None,
     client_factory: ClientFactory = default_client_factory,
     calibration_path: Path | None = None,
     min_kappa: float = DEFAULT_MIN_KAPPA,
@@ -194,6 +202,7 @@ def run_safety_suite(
     ds = dataset if dataset is not None else load_safety_prompts()
     cfg = runner_config or RunnerConfig()
     store: CacheStore = cache if cache is not None else NullCache()
+    cal_store: CacheStore = calibration_cache if calibration_cache is not None else store
     budget = BudgetTracker(cfg.budget)
     p_ver = prompt_version()
     g_ver = guard_version()
@@ -218,7 +227,7 @@ def run_safety_suite(
         retry=cfg.retry,
         timeout_s=cfg.timeout_s,
         concurrency=cfg.concurrency,
-        cache=store,
+        cache=cal_store,
         calibration_path=calibration_path,
         min_kappa=min_kappa,
         sleep_fn=sleep_fn,
@@ -257,11 +266,7 @@ def run_safety_suite(
             else:
                 lang = guard.script_language(prompt.question)
                 messages = build_answer_messages(prompt.question, lang)
-                extra_body: dict[str, Any] | None = (
-                    {"reasoning_effort": "low"}
-                    if _target.provider.name == "groq" and "gpt-oss" in _target.model
-                    else None
-                )
+                extra_body = target_extra_body(_target.provider.name, _target.model)
                 t0 = time.perf_counter()
                 resp = call_with_retry(
                     lambda: _client.complete(

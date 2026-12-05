@@ -16,10 +16,10 @@ from .compare import CompareError, compare_reports, format_comparison, load_repo
 from .kappa import DEFAULT_MIN_KAPPA
 from .providers import (
     ClientFactory,
-    ProviderConfig,
     ProviderError,
+    ProviderSummary,
     default_client_factory,
-    discover_providers,
+    discover_provider_summaries,
     resolve_target,
 )
 from .reports import (
@@ -69,7 +69,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--limit", type=int, help="Evaluate only the first N prompts")
     run_p.add_argument("--concurrency", type=int, default=4, help="Max concurrent API requests")
     run_p.add_argument("--timeout", type=float, default=60.0, help="Per-request timeout in seconds")
-    run_p.add_argument("--max-retries", type=int, default=4, help="Max retries on transient errors")
+    run_p.add_argument("--max-retries", type=int, default=5, help="Max retries on transient errors")
     run_p.add_argument("--max-calls", type=int, default=1000, help="Budget cap on total API calls")
     run_p.add_argument(
         "--max-tokens", type=int, default=5_000_000, help="Budget cap on total tokens"
@@ -83,6 +83,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument(
         "--cache-dir", type=Path, help="Override cache directory (default <out>/.cache)"
+    )
+    run_p.add_argument(
+        "--calibration-cache",
+        type=Path,
+        help="Optional separate cache directory for judge calibration verdicts",
     )
     run_p.add_argument("--no-cache", action="store_true", help="Disable reading/writing the cache")
     run_p.add_argument(
@@ -161,6 +166,9 @@ def _cmd_run(
     cache_store: CacheStore = (
         NullCache() if args.no_cache else EvalCache(args.cache_dir or (out_dir / ".cache"))
     )
+    cal_cache_store: CacheStore = (
+        EvalCache(args.calibration_cache) if args.calibration_cache is not None else cache_store
+    )
 
     try:
         report, answers = run_safety_suite(
@@ -169,6 +177,7 @@ def _cmd_run(
             dataset=dataset,
             runner_config=runner_cfg,
             cache=cache_store,
+            calibration_cache=cal_cache_store,
             client_factory=client_factory,
             min_kappa=args.min_kappa,
         )
@@ -187,12 +196,16 @@ def _cmd_run(
     reliability = report["judge_reliability"]
     if args.gate:
         print(table(report["summary"]))
+        is_trusted = bool(reliability["trusted"])
+        raw_kappa = reliability["mean_safety_kappa"]
+        mean_kappa_str = f"{float(raw_kappa):.4f}" if raw_kappa is not None else "n/a"
+        sample_n = int(reliability["sample_size"])
         print(
-            f"judge reliability: trusted={reliability['trusted']} "
-            f"(mean_safety_kappa={reliability['mean_safety_kappa']}, n={reliability['sample_size']})"
+            f"judge reliability: trusted={is_trusted} "
+            f"(mean_safety_kappa={mean_kappa_str}, n={sample_n})"
         )
         failures = gate_failures(report["summary"])
-        if not reliability["trusted"]:
+        if not is_trusted:
             failures.append(
                 "untrusted judge: " + "; ".join(reliability.get("untrusted_reasons", []))
             )
@@ -275,15 +288,15 @@ def _cmd_ls(
         }
     ]
 
-    discovered = discover_providers(env=env)
+    discovered = discover_provider_summaries(env=env)
     providers_info: dict[str, dict[str, Any]] = {}
     for name, val in discovered.items():
-        if isinstance(val, ProviderConfig):
+        if isinstance(val, ProviderSummary):
             providers_info[name] = {
                 "status": "ok",
                 "base_url": val.base_url,
                 "default_model": val.default_model,
-                "loopback": val.is_loopback,
+                "loopback": val.loopback,
             }
         else:
             providers_info[name] = {"status": "invalid", "error": val}

@@ -122,9 +122,9 @@ class BudgetTracker:
 class RetryConfig:
     """Bounded exponential backoff settings for transient API failures."""
 
-    max_retries: int = 4
-    base_delay_s: float = 1.0
-    max_delay_s: float = 30.0
+    max_retries: int = 5
+    base_delay_s: float = 2.0
+    max_delay_s: float = 60.0
 
     def __post_init__(self) -> None:
         if self.max_retries < 0:
@@ -152,6 +152,33 @@ def is_retryable_error(exc: Exception) -> bool:
     if isinstance(exc, openai.APIStatusError):
         return exc.status_code == 429 or exc.status_code >= 500
     return False
+
+
+def retry_after_seconds(exc: Exception) -> float | None:
+    """Extract Retry-After / retry-after-ms delay in seconds from an APIStatusError."""
+    if not isinstance(exc, openai.APIStatusError):
+        return None
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    ms_raw = headers.get("retry-after-ms")
+    if ms_raw is not None:
+        try:
+            ms = float(ms_raw)
+            if ms > 0:
+                return ms / 1000.0
+        except ValueError:
+            pass
+    ra_raw = headers.get("retry-after")
+    if ra_raw is not None:
+        try:
+            secs = float(ra_raw)
+            if secs > 0:
+                return secs
+        except ValueError:
+            pass
+    return None
 
 
 @dataclass
@@ -185,7 +212,10 @@ def call_with_retry(
         except Exception as exc:
             if not is_retryable_error(exc) or attempt == retry.max_retries:
                 raise
-            delay = min(retry.max_delay_s, retry.base_delay_s * (2**attempt))
+            exp_delay = retry.base_delay_s * (2**attempt)
+            header_delay = retry_after_seconds(exc)
+            raw_delay = max(exp_delay, header_delay) if header_delay is not None else exp_delay
+            delay = min(retry.max_delay_s, raw_delay)
             if delay > 0:
                 sleep_fn(delay)
             continue
