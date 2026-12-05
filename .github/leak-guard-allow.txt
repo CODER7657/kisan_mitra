@@ -1,0 +1,6 @@
+# Files that may skip leak-guard's model-file and size checks (never the term check).
+# Read from main only, so a pull request can't add itself here. Changing this file
+# needs the repo owner's review (CODEOWNERS).
+
+# DINOv2-small int8 photo-check model, 24.4 MB, used by the leaf-photo gate.
+backend/models/dinov2_small_int8.onnx
