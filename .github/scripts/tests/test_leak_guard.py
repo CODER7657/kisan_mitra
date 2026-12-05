@@ -17,8 +17,9 @@ TERMS = "# private terms\n\nSecretModel\nproject zephyr\n"
 
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          check=True, timeout=60).stdout.strip()
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True, timeout=60
+    ).stdout.strip()
 
 
 @pytest.fixture
@@ -66,7 +67,9 @@ def test_clean_change_passes(repo, capsys):
     assert "clean" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("name", ["model.safetensors", "w/LoRA.GGUF", "ckpt/m.pt", "x.onnx", "a.bin"])
+@pytest.mark.parametrize(
+    "name", ["model.safetensors", "w/LoRA.GGUF", "ckpt/m.pt", "x.onnx", "a.bin"]
+)
 def test_model_files_fail(repo, capsys, name):
     base = change(repo, {name: b"\x00\x01"})
     assert run(base) == 1
@@ -158,11 +161,17 @@ def test_paths_with_spaces_and_unicode(repo, capsys):
     assert "my notes ગુજરાતી.md" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("name, annotated", [
-    ("odd name, v1's.md", "odd name%2C v1's.md"),
-    pytest.param('quoted "name".md', 'quoted "name".md',
-                 marks=pytest.mark.skipif(sys.platform == "win32", reason="no \" in Windows names")),
-])
+@pytest.mark.parametrize(
+    "name, annotated",
+    [
+        ("odd name, v1's.md", "odd name%2C v1's.md"),
+        pytest.param(
+            'quoted "name".md',
+            'quoted "name".md',
+            marks=pytest.mark.skipif(sys.platform == "win32", reason='no " in Windows names'),
+        ),
+    ],
+)
 def test_awkward_paths_are_annotated_exactly(repo, capsys, name, annotated):
     base = change(repo, {name: "SecretModel\n"})
     assert run(base) == 1
@@ -196,11 +205,14 @@ def test_terms_after_odd_line_breaks_are_still_found(repo, separator):
     assert run(base) == 1
 
 
-@pytest.mark.parametrize("payload", [
-    "report: SecretModel wins".encode("utf-16"),          # Excel-style UTF-16 CSV
-    b"%PDF-1.4\x00\x01 (SecretModel) Tj \x00",              # uncompressed PDF text
-    b"\x89PNG\x00 tEXt Comment\x00Project-Zephyr \x00",     # image metadata
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "report: SecretModel wins".encode("utf-16"),  # Excel-style UTF-16 CSV
+        b"%PDF-1.4\x00\x01 (SecretModel) Tj \x00",  # uncompressed PDF text
+        b"\x89PNG\x00 tEXt Comment\x00Project-Zephyr \x00",  # image metadata
+    ],
+)
 def test_binary_files_get_a_raw_byte_term_scan(repo, capsys, payload):
     base = change(repo, {"docs/out.bin.dat": payload})
     assert run(base) == 1
@@ -252,8 +264,17 @@ def test_pull_request_title_or_body_with_a_term_fails(repo, monkeypatch, capsys)
     assert run(base) == 0
 
 
-@pytest.mark.parametrize("text", ["Project  Zephyr", "project\tzephyr", "Project.Zephyr",
-                                  "PROJECT_ZEPHYR", "projectzephyr", "Project-Zephyr"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Project  Zephyr",
+        "project\tzephyr",
+        "Project.Zephyr",
+        "PROJECT_ZEPHYR",
+        "projectzephyr",
+        "Project-Zephyr",
+    ],
+)
 def test_long_terms_match_through_spacing_and_punctuation(repo, text):
     base = change(repo, {"a.md": f"see {text} notes\n"})
     assert run(base) == 1
@@ -269,10 +290,29 @@ def test_submodules_are_skipped_not_crashed_on(repo):
     other = repo.parent / "other"
     other.mkdir()
     git(other, "init", "-q", "-b", "main")
-    git(other, "-c", "user.email=t@example.invalid", "-c", "user.name=t",
-        "commit", "-q", "--allow-empty", "-m", "x")
+    git(
+        other,
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "x",
+    )
     base = git(repo, "rev-parse", "HEAD")
-    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(other), "vendor/other")
+    git(
+        repo,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(other),
+        "vendor/other",
+    )
     git(repo, "commit", "-qm", "add submodule")
     assert run(base) == 0
 
@@ -298,7 +338,12 @@ def test_parse_terms(raw, expected):
 
 def test_cli_entry_point(repo):
     base = change(repo, {"w.gguf": b"\x00"})
-    result = subprocess.run([sys.executable, str(SCRIPT), base, "HEAD"],
-                            capture_output=True, text=True, timeout=60, check=False)
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), base, "HEAD"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
     assert result.returncode == 1
     assert "::error file=w.gguf::" in result.stdout

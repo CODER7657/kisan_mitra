@@ -32,8 +32,22 @@ import sys
 from dataclasses import dataclass
 
 WEIGHT_EXTENSIONS = (
-    ".safetensors", ".gguf", ".ggml", ".bin", ".pt", ".pth", ".onnx", ".tflite",
-    ".ckpt", ".h5", ".keras", ".pkl", ".joblib", ".npz", ".mlmodel", ".pte",
+    ".safetensors",
+    ".gguf",
+    ".ggml",
+    ".bin",
+    ".pt",
+    ".pth",
+    ".onnx",
+    ".tflite",
+    ".ckpt",
+    ".h5",
+    ".keras",
+    ".pkl",
+    ".joblib",
+    ".npz",
+    ".mlmodel",
+    ".pte",
 )
 ALLOW_FILE = ".github/leak-guard-allow.txt"
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -74,7 +88,9 @@ def escape_property(value: str) -> str:
 def git_bytes(*args: str) -> bytes:
     result = subprocess.run(
         ["git", "--literal-pathspecs", "-c", "core.quotepath=off", *args],
-        capture_output=True, timeout=120, check=False,
+        capture_output=True,
+        timeout=120,
+        check=False,
     )
     if result.returncode != 0:
         stderr = result.stderr.decode("utf-8", "replace").strip()
@@ -106,7 +122,9 @@ class Terms:
         self.plain = parse_terms(raw)
         self.joined = sorted({n for n in map(normalise, self.plain) if len(n) >= MIN_NORMALISED})
         self.encoded = [
-            form for t in self.plain if t.isascii()
+            form
+            for t in self.plain
+            if t.isascii()
             for form in (t.encode("utf-8"), t.encode("utf-16-le"))
         ]
 
@@ -125,12 +143,14 @@ class Terms:
     def in_bytes(self, data: bytes) -> bool:
         lowered = data.lower()  # ASCII letters only, which is also right for UTF-16LE
         return any(t in lowered for t in self.encoded) or self.in_text(
-            data.decode("utf-8", "ignore"))
+            data.decode("utf-8", "ignore")
+        )
 
 
 def parse_allow(raw: str) -> set[str]:
     return {
-        line.strip() for line in raw.splitlines()
+        line.strip()
+        for line in raw.splitlines()
         if line.strip() and not line.strip().startswith("#")
     }
 
@@ -161,19 +181,26 @@ def resolve_base(base: str, head: str) -> str:
     try:
         return git("merge-base", base, head).strip()
     except GitError:
-        print(f"::warning::leak-guard: base {base[:12]} is not in this clone; "
-              "checking the whole tree instead")
+        print(
+            f"::warning::leak-guard: base {base[:12]} is not in this clone; "
+            "checking the whole tree instead"
+        )
         return EMPTY_TREE
 
 
 def changed_files(base: str, head: str) -> list[tuple[str, bool]]:
     """(path, is_binary) for added or changed files, submodules left out."""
-    raw = git("diff", "--raw", "-z", "--no-renames", "--diff-filter=ACMR", "--no-abbrev",
-              base, head).split("\0")
-    paths = [raw[i + 1] for i in range(0, len(raw) - 1, 2)
-             if raw[i].startswith(":") and raw[i].split()[1] != GITLINK]
-    numstat = git("diff", "--numstat", "-z", "--no-renames", "--no-textconv",
-                  "--diff-filter=ACMR", base, head).split("\0")
+    raw = git(
+        "diff", "--raw", "-z", "--no-renames", "--diff-filter=ACMR", "--no-abbrev", base, head
+    ).split("\0")
+    paths = [
+        raw[i + 1]
+        for i in range(0, len(raw) - 1, 2)
+        if raw[i].startswith(":") and raw[i].split()[1] != GITLINK
+    ]
+    numstat = git(
+        "diff", "--numstat", "-z", "--no-renames", "--no-textconv", "--diff-filter=ACMR", base, head
+    ).split("\0")
     binary = {entry.split("\t", 2)[2] for entry in numstat if entry.startswith("-\t-\t")}
     return [(path, path in binary) for path in paths]
 
@@ -190,8 +217,18 @@ def added_lines(base: str, head: str, path: str):
     "\\n" only: str.splitlines() also breaks on \\r, \\f and U+2028, and the piece after
     such a break would not start with "+" and would go unchecked.
     """
-    diff = git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-               "-U0", base, head, "--", path)
+    diff = git(
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "-U0",
+        base,
+        head,
+        "--",
+        path,
+    )
     lineno, in_hunk = 0, False
     for line in diff.split("\n"):
         if line.startswith("@@"):
@@ -211,8 +248,9 @@ def commit_messages(base: str, head: str):
             yield sha, message
 
 
-def check(base: str, head: str, terms: Terms, allow: set[str], max_bytes: int,
-          pr_text: str = "") -> list[Finding]:
+def check(
+    base: str, head: str, terms: Terms, allow: set[str], max_bytes: int, pr_text: str = ""
+) -> list[Finding]:
     base = resolve_base(base, head)
     findings: list[Finding] = []
     for path, is_binary in changed_files(base, head):
@@ -229,8 +267,10 @@ def check(base: str, head: str, terms: Terms, allow: set[str], max_bytes: int,
             continue
         if is_binary or oversized:
             if size > MAX_RAW_SCAN:
-                print(f"::warning file={escape_property(path)}::leak-guard: too large to "
-                      "scan for terms")
+                print(
+                    f"::warning file={escape_property(path)}::leak-guard: too large to "
+                    "scan for terms"
+                )
             elif terms.in_bytes(git_bytes("cat-file", "blob", f"{head}:{path}")):
                 findings.append(Finding("file contains a private term", path))
         else:
@@ -262,13 +302,16 @@ def main(argv: list[str] | None = None) -> int:
         print("leak-guard: LEAK_GUARD_MAX_MB must be a positive number", file=sys.stderr)
         return 2
     if not terms:
-        print("::warning::leak-guard: no LEAK_DENYLIST here (Dependabot run, or a repo "
-              "that keeps no denylist); only file type and size were checked")
+        print(
+            "::warning::leak-guard: no LEAK_DENYLIST here (Dependabot run, or a repo "
+            "that keeps no denylist); only file type and size were checked"
+        )
     pr_text = "\n".join(os.environ.get(k, "") for k in ("PR_TITLE", "PR_BODY")).strip()
 
     try:
-        findings = check(args.base, args.head, terms, read_allow(args.allow_ref), max_bytes,
-                         pr_text)
+        findings = check(
+            args.base, args.head, terms, read_allow(args.allow_ref), max_bytes, pr_text
+        )
     except (GitError, subprocess.TimeoutExpired, ValueError) as error:
         print(f"leak-guard: {error}", file=sys.stderr)
         return 2
@@ -276,9 +319,11 @@ def main(argv: list[str] | None = None) -> int:
     for finding in findings:
         print(finding.annotation())
     if findings:
-        print(f"leak-guard: {len(findings)} finding(s). Remove them; ask the repo owner "
-              "before allow-listing a file. A term in a commit message needs that commit "
-              "reworded (rebase), not a new commit.")
+        print(
+            f"leak-guard: {len(findings)} finding(s). Remove them; ask the repo owner "
+            "before allow-listing a file. A term in a commit message needs that commit "
+            "reworded (rebase), not a new commit."
+        )
         return 1
     print("leak-guard: clean")
     return 0
