@@ -3,7 +3,7 @@
 pytest==9.2.0
 # Contract fuzzing (tests/test_contract_fuzz.py); hypothesis pinned so runs reproduce.
 schemathesis==4.34.4
-hypothesis==6.170.24
+hypothesis==6.170.27
 # CI quality and security gates (.github/workflows/backend-tests.yml, scripts/ci-local.sh).
 ruff==0.17.6
 pytest-cov==7.1.0
