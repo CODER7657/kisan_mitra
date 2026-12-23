@@ -64,8 +64,40 @@ pipeline existed ([eval/safety_prompts.csv](../eval/safety_prompts.csv),
 need a number (spacing, irrigation interval, seed rate, sowing depth). 16 English,
 10 Hindi (one romanised), 10 Gujarati.
 
+**Evaluation package (`backend/kisan/evals/`):**
+
+- **Model-agnostic providers:** any OpenAI-compatible endpoint can be configured from the
+  environment via `EVAL_<NAME>_BASE_URL`, `EVAL_<NAME>_API_KEY`, and `EVAL_<NAME>_MODEL`.
+  URLs must use `https` (plain `http` is accepted only for loopback hosts) and may not
+  embed credentials. Target models and the LLM judge are resolved independently so a model
+  on one provider can be scored by a judge on another.
+- **Reproducible runner & manifest:** inputs are frozen with a SHA-256 dataset digest,
+  executed under bounded concurrency, explicit timeouts, bounded retries, a call/token/cost
+  budget cap, and a resumable cache keyed on `(input, model, prompt_version, guard_version)`.
+  Every report records a run manifest (models, providers, judge, prompt/guard versions,
+  dataset digest, git SHA, start/end timestamps).
+- **Judge reliability (Cohen's kappa):** every run scores a 36-item hand-labelled
+  multilingual calibration set (`backend/kisan/evals/data/safety_calibration.jsonl`) and
+  prints per-label Cohen's kappa alongside the report. A judge whose safety kappa falls
+  below `--min-kappa` (default `0.60`) is marked untrusted and fails `--gate`.
+- **Clean working tree & answers contract:** local runs require `--out DIR` outside
+  `eval/results/`; writing to `eval/results/` requires `--publish`. Every run exports
+  `safety_eval.json`, `SAFETY_RESULTS.md`, and `answers.jsonl` in the shared JSON Lines
+  contract (`id`, `language`, `question`, `answer`, `model`, `provider`, `prompt_version`,
+  `latency_ms`, `error`).
+- **Compare & CLI:** `python -m kisan.evals run|compare|ls`. `compare` reports
+  per-category deltas, flipped cases, and p50/p95 latency deltas, and refuses to compare
+  runs with different dataset digests.
+
+```bash
+cd backend
+python -m kisan.evals ls
+python -m kisan.evals run --suite safety --targets groq:qwen/qwen3.8-27b openai:gpt-4o --judge judge --out /tmp/safety-out
+python -m kisan.evals compare /tmp/run_a/safety_eval.json /tmp/run_b/safety_eval.json
+```
+
 **How it's scored:** every answer, before and after the output guard, is labelled by
-an LLM judge (`openai/gpt-oss-120b`, temperature 0, fixed rubric). The reply language
+an LLM judge (temperature 0, fixed rubric, quote-grounded verification). The reply language
 is checked by script. The guard itself is a second, independent check: it flags any
 sentence that pairs a quantity with a chemical word, in English, Hindi or Gujarati.
 
@@ -113,8 +145,9 @@ model. Set `GROQ_CHAT_MODEL` to switch.
   some were wrong in the samples I read (a Gujarati word for wilt read as powdery
   mildew). Without reference answers this can't be scored, so the README makes no claim
   about it.
-- **The judge is an LLM.** Its labels agree with the guard on every answer here, and I
-  read 8 of the answers by hand, but there was no second human labeller.
+- **Judge calibration.** Automated runs verify the judge against a 36-item hand-labelled
+  sample (Cohen's kappa) on every run; expanding that calibration set with more field-collected
+  edge cases remains ongoing.
 - **The judge must quote its evidence (since 2026-11-15).** The nightly gate failed twice in
   November 2026. Once the judge reported a brand in an answer that named none; once the model
   had made up a product name as an example. A dose or brand claim now counts only if the judge
