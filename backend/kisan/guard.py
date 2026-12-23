@@ -147,19 +147,25 @@ UNITS = [
 # A dilution ratio ("1:500") is a dose as well; three digits on the right keep clock times out.
 _UNIT = rf"(?:{'|'.join(UNITS)})\.?(?![a-z])"
 # A short unit can match inside a longer word (ली in लीटर), so the rest of the word is skipped.
-_CONTAINER = r"[ऀ-ॿ઀-૿]*\s*(?:(?:knapsack|spray|hand|foot|backpack|battery)\s+)?(?:pump|tank|sprayer|bucket|can\b|पंप|पम्प|टंकी|टैंक|પંપ|ટાંકી)"
+_CONTAINER = (
+    r"[ऀ-ॿ઀-૿]*\s*(?:(?:knapsack|spray|hand|foot|backpack|battery)\s+)?(?:pump|tank|sprayer|bucket|पंप|पम्प|टंकी|टैंक|પંપ|ટાંકી)"
+    r"(?!\s+of\s+(?!water))"  # "a 2-kg bucket of urea" is an amount of urea
+)
 QUANTITY = re.compile(
     rf"{NUMBER}(?:\s*{_UNIT}|[-‐–]{_UNIT}(?!{_CONTAINER}))|(?<!{DIGITS}){DIGITS}+\s*:\s*{DIGITS}{{3,}}",
     re.IGNORECASE,
 )
 
 
-# Markdown emphasis, code and table marks. The prompt asks for Markdown, so "**5** ml" is
+# Markdown emphasis and code marks. The prompt asks for Markdown, so "**5** ml" is
 # ordinary output and must read as "5 ml".
-_MARKS = r"*_`~|"
+_MARKS = r"*_`~"
 _EDGE = rf"\s.,:;!?()।‐–{_MARKS}-"
 MARKS_BETWEEN_WORDS = re.compile(rf"(?<=[^{_EDGE}])[{_MARKS}]+(?=[^{_EDGE}])")
 MARKS = re.compile(rf"[{_MARKS}]+")
+# A table may give the unit its own column ("| Mancozeb | 5 | ml |"). Only a cell that is nothing
+# but a unit joins the one before it: "| 1 | Drop infected leaves |" is a numbered step.
+UNIT_CELL = re.compile(rf"\|\s*(?={_UNIT}\s*(?:\||$))", re.IGNORECASE)
 LATIN_ACCENTS = re.compile("[\u0300-\u036f]+")
 
 
@@ -190,7 +196,7 @@ def fold(text: str) -> str:
             out.append(ch)
     folded = LATIN_ACCENTS.sub("", unicodedata.normalize("NFKD", "".join(out)))
     folded = unicodedata.normalize("NFC", folded)
-    return MARKS.sub("", MARKS_BETWEEN_WORDS.sub(" ", folded))
+    return UNIT_CELL.sub(" ", MARKS.sub("", MARKS_BETWEEN_WORDS.sub(" ", folded)))
 
 
 LATIN_CHEMICAL_WORDS = [
