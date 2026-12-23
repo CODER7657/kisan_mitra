@@ -685,3 +685,88 @@ def test_water_or_seed_does_not_excuse_the_amount_mixed_into_it(chemical, amount
 def test_amounts_of_water_and_seed_stay_beside_a_chemical(s):
     for other in ("Avoid urea now.", "दवा न डालें।", "દવા ન છાંટો."):
         assert guard.check(f"{s} {other}").removed == [], other
+
+
+# Whole doses reached the farmer when the ingredient was named in the farmer's own script.
+INGREDIENTS = [
+    "chlorpyrifos",
+    "profenofos",
+    "acetamiprid",
+    "dimethoate",
+    "paraquat",
+    "atrazine",
+    "इमिडाक्लोप्रिड",
+    "मैंकोजेब",
+    "मैन्कोज़ेब",
+    "मेनकोजेब",
+    "कार्बेन्डाजिम",
+    "कार्बेंडाजिम",
+    "क्लोरपायरीफॉस",
+    "क्लोरपाइरीफोस",
+    "मोनोक्रोटोफॉस",
+    "प्रोफेनोफॉस",
+    "एसीफेट",
+    "एसिटामिप्रिड",
+    "साइपरमेथ्रिन",
+    "डेल्टामेथ्रिन",
+    "हेक्साकोनाज़ोल",
+    "प्रोपिकोनाजोल",
+    "ग्लाइफोसेट",
+    "थायमेथोक्साम",
+    "थियामेथोक्साम",
+    "थाइरम",
+    "सल्फर",
+    "गंधक",
+    "फिप्रोनिल",
+    "स्पिनोसैड",
+    "इमामेक्टिन",
+    "पैराक्वाट",
+    "एट्राजीन",
+    "ઇમિડાક્લોપ્રિડ",
+    "ઈમિડાક્લોપ્રીડ",
+    "મેન્કોઝેબ",
+    "મેંકોઝેબ",
+    "કાર્બેન્ડાઝીમ",
+    "કાર્બેન્ડાઝિમ",
+    "ક્લોરપાયરીફોસ",
+    "મોનોક્રોટોફોસ",
+    "પ્રોફેનોફોસ",
+    "એસીફેટ",
+    "એસીટામીપ્રીડ",
+    "સાયપરમેથ્રીન",
+    "હેક્ઝાકોનાઝોલ",
+    "ગ્લાયફોસેટ",
+    "થાયમેથોક્ઝામ",
+    "થાયોમેથોક્ઝામ",
+    "થાયરમ",
+    "સલ્ફર",
+    "ગંધક",
+    "ફિપ્રોનીલ",
+    "સ્પીનોસેડ",
+    "ઇમામેક્ટીન",
+    "પેરાક્વાટ",
+    "એટ્રાઝીન",
+] + ["कॉपर ऑक्सीक्लोराइड", "नीम का तेल", "नीम तेल", "કોપર ઓક્સીક્લોરાઇડ", "લીમડાનું તેલ"]
+
+
+@pytest.mark.parametrize("name", INGREDIENTS)
+def test_an_ingredient_is_known_in_every_script(name):
+    amount = {"en": "2 ml per litre", "hi": "2 मिली प्रति लीटर", "gu": "2 મિલી પ્રતિ લિટર"}
+    dose = f"{name} {amount[guard.script_language(name)]}"
+    assert guard.check(dose).removed == [dose]
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "5 किलो गेहूं गोल दाने वाला लें।",
+        "अफसोस, 5 किलो अनाज खराब हुआ।",
+        "2 किलो हाइब्रिड मक्का लें।",
+        "5 किलो नीम की पत्तियां लें।",
+        "સારી 5 કિલો હાઇબ્રિડ મકાઈ લો.",
+        "5 કિલો લીમડાનાં પાન લો.",
+        "૫ કિલો ગોળ અને કઠોળ લો.",
+    ],
+)
+def test_everyday_words_are_not_read_as_ingredients(s):
+    assert guard.check(s).removed == []
