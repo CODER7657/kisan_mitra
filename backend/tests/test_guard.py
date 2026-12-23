@@ -576,6 +576,9 @@ def test_water_excuses_only_its_own_amount(unit):
 def test_a_new_sentence_about_water_does_not_excuse_the_amount_before_it():
     result = guard.check("Mix 2 g/l with 2 cups. Water the field. Use imidacloprid.")
     assert "2 g/l" not in result.text and "imidacloprid" not in result.text
+    # Without a mixing word or a small measure, only the capital letter tells them apart.
+    answer = "Use 2 cups. Water the field. Use imidacloprid."
+    assert " ".join(guard.check(answer).removed) == answer
 
 
 def test_an_amount_of_seed_with_a_dotted_unit_stays_beside_a_chemical():
