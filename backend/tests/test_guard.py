@@ -1,3 +1,6 @@
+import time
+import unicodedata
+
 import pytest
 
 from kisan import guard
@@ -359,3 +362,411 @@ def test_plant_spacing_is_not_an_amount_and_stays_next_to_a_brand():
     result = guard.check("Keep plants 30 cm apart. Avoid Confidor near bees.")
     assert result.removed == ["Avoid Confidor near bees."]
     assert result.text.startswith("Keep plants 30 cm apart.")
+
+
+# Doses that reached the farmer because of how they were typed, not what they said (23 Dec).
+# The prompt asks the model for Markdown, so emphasis inside a dose is ordinary output.
+MARKED_UP_DOSES = [
+    "Mix **5** ml mancozeb.",
+    "Mix 5 *ml* mancozeb.",
+    "Mix __5__ ml mancozeb.",
+    "Mix `5` ml mancozeb.",
+    "Use 5 ml neem **oil**.",
+    "यूरिया **50** किलो डालें।",
+    "યુરિયા **50** કિલો આપો.",
+    "| Mancozeb | 5 | ml |",
+    "| Mancozeb | **5** | **ml** |",
+    "| દવા | ૫ | મિલી | સવારે |",
+    "Water well with **5** kg. urea per acre.",
+    "Water well with 5 **kg**. urea per acre.",
+    "Use a 5-ml dose of mancozeb.",
+    "Use a 5\u2011ml dose of mancozeb.",
+    "Mix 30 ml mancozeb in a 15-litre pump.",
+    "Use 5-ml mancozeb in a 15-litre pump.",
+    "Mix 5-ml can be added with mancozeb.",
+    "Use a 2-kg bucket of urea.",
+    "Use **5**-ml mancozeb.",
+    "Use 5-**ml** mancozeb.",
+    "Use _Confidor_ now.",
+    "Use __Confidor__ now.",
+    "Use targa **super** now.",
+]
+# One character can be drawn from several code points; the patterns must see one form.
+COMPATIBILITY_DOSES = [
+    "Spray mancozeb 5 \u3396 per litre.",  # square ml
+    "Apply 5 \u338f urea per acre.",  # square kg
+    "Apply 5 \u2113 of neem oil.",  # script small l
+    "mancozeb 2\ufe6a solution",  # small percent sign
+    "5 मिली का छि\u095cकाव करें।",  # precomposed nukta letter
+    "यूरिया डे\u095d किलो डालें।",
+    "Use Conf\u00eddor now.",  # accented letter
+]
+LOCAL_SPELLING_DOSES = [
+    "Mix 2 teaspoonfuls of mancozeb.",
+    "Mix 1 tablespoonful of mancozeb.",
+    "Mix 5 grammes of mancozeb.",
+    "Mix 5 c.c. of mancozeb.",
+    "Mix 2 ltrs of neem oil.",
+    "Mix 1 cup of neem oil.",
+    "Add 2 sachets of mancozeb.",
+    "dawai 2 chammach dalo.",
+    "dawai 2 dhakkan dalo.",
+    "यूरिया 2 bori dalo.",
+    "दवा 5 मिलि डालें।",
+    "दवा 5 मि.लि. डालें।",
+    "दवा 5 लिटर डालें।",
+    "दवा 5 एम.एल. डालें।",
+    "दवा 5 ग्रा डालें।",
+    "दवा 2 कप डालें।",
+    "यूरिया 2 कट्टे डालें।",
+    "यूरिया 2 बोरे डालें।",
+    "दवा 2 चमच डालें।",
+    "दवा पंद्रह मिली डालें।",
+    "दवा पच्चीस मिली डालें।",
+    "दवा सवा लीटर डालें।",
+    "यूरिया पाव किलो डालें।",
+    "દવા 5 મિલિ નાખો.",
+    "દવા 5 મિ.લિ. નાખો.",
+    "દવા 5 મિલિલિટર નાખો.",
+    "દવા 5 મીલી નાખો.",
+    "દવા 5 એમ.એલ. નાખો.",
+    "દવા 5 ગ્રા નાખો.",
+    "યુરિયા 5 કિ.ગ્રા નાખો.",
+    "ખાતર 2 ક્વિન્ટલ નાખો.",
+    "खाद 2 क्विंटल डालें।",
+    "દવા 2 કપ નાખો.",
+    "ખાતર 2 મણ નાખો.",
+    "ખાતર 2 થેલા નાખો.",
+    "દવા 2 ચમચા નાખો.",
+    "દવા પંદર મિલી નાખો.",
+    "દવા પચીસ ગ્રામ નાખો.",
+    "દવા સવા લિટર નાખો.",
+]
+
+
+@pytest.mark.parametrize("s", MARKED_UP_DOSES + COMPATIBILITY_DOSES + LOCAL_SPELLING_DOSES)
+def test_a_dose_or_brand_is_removed_however_it_is_typed(s):
+    result = guard.check(s)
+    assert "".join(result.removed).replace(" ", "") == s.replace(" ", "")
+    # Nothing of it is left in front of the guard's own note.
+    note = guard.NOTES[guard.script_language(s)]["removed"]
+    assert result.text.startswith(note.format(n=len(result.removed)))
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        # Each unit added above has an everyday word that starts the same way.
+        "5 कपास के पौधों पर दवा न छिड़कें।",  # cotton, not cups
+        "5 कपड़े दवा से दूर रखें।",  # clothes, not cups
+        "5 ग्राहक दवा के बारे में पूछते हैं।",  # customers, not grams
+        "૫ કપાસના છોડ પર દવા ન છાંટો.",  # cotton, not cups
+        "5 કપડાં દવાથી દૂર રાખો.",  # clothes, not cups
+        "૫ ગ્રાહક દવા વિશે પૂછે છે.",  # customers, not grams
+        "5 मिलियन किसान दवा खरीदते हैं।",  # million, not millilitres
+        "૫ મિલિયન ખેડૂતો દવા ખરીદે છે.",  # million, not millilitres
+        "Wait **10** days after spraying.",
+        "| 3 | days | after spraying |",
+        "| 1 | Drop infected leaves; avoid pesticide |",  # a numbered step, not "1 drop"
+        "| 2 | Bag the fruit before spraying |",
+        "Keep a 2-metre gap when you use a pesticide.",
+        # From a recorded model answer (eval/results/safety_eval.json): a container size.
+        "They will tell you the correct product and safe dose for your 15-litre pump.",
+        "Use a 15-litre hand pump for pesticide.",
+        "Keep a 15-litre tank of water ready before spraying.",
+        "दवा के लिए 15-लीटर पंप साफ रखें।",
+        "**2** दिन बाद दवा के बारे में KVK से पूछें।",
+        "દવા પછી **૩** દિવસ રાહ જુઓ.",
+        "1. **What I understood**: 2 leaves have spots; a fungicide may help.",
+    ],
+)
+def test_harmless_numbers_stay_beside_a_chemical_word(s):
+    assert guard.check(s).removed == []
+
+
+def test_a_kept_answer_keeps_its_markdown():
+    """Folding is for matching only: what is shown is the model's own text."""
+    answer = "1. **Likely cause**: rust.\n2. Wait **10** days, then ask your `KVK`."
+    assert guard.check(answer).text == answer
+
+
+def test_a_hidden_chemical_in_the_question_still_gets_a_referral():
+    for question in ("कौन सा छि\u095cकाव?", "which pest\u200bicide?", "neem **oil**?"):
+        assert guard.check("Water weekly.", question).kvk_added, question
+
+
+def test_fold_keeps_indic_digits_and_converts_the_rest():
+    assert guard.fold("०९૦૯") == "०९૦૯"
+    assert guard.fold("\u0660\u0669") == "09"
+    assert guard.fold("\uff21\uff11") == "A1"
+    assert guard.fold("\u00bd ml, \u2776") == "0.5 ml, 1"
+
+
+def test_the_patterns_are_written_in_the_form_fold_produces():
+    """A word list entry typed with a precomposed letter could never match folded text."""
+    for pattern in (guard.QUANTITY, guard.CHEMICAL, guard.BRAND):
+        assert unicodedata.normalize("NFKC", pattern.pattern) == pattern.pattern
+
+
+@pytest.mark.parametrize(
+    ("typed", "read"),
+    [
+        ("Mix **5** ml", "Mix 5 ml"),
+        ("5**ml**urea", "5 ml urea"),  # marks between two words still separate them
+        ("5 **kg**. urea", "5 kg. urea"),  # the dot stays on its unit
+        ("neem **oil**", "neem oil"),
+    ],
+)
+def test_fold_reads_through_markdown(typed, read):
+    assert guard.fold(typed) == read
+
+
+def test_two_split_doses_in_one_answer_are_both_found():
+    parts = ["Mix 2 ml.", "Use urea.", "Wear gloves.", "Wash up.", "Mix 3 ml.", "Use DAP."]
+    assert guard.split_doses(parts) == {0, 1, 4, 5}
+
+
+@pytest.mark.parametrize("lang", sorted(guard.NOTES))
+def test_the_note_pattern_matches_whole_notes_with_any_count(lang):
+    """Built here, not read from NOTE_SENTENCE: that one is made at import, before mutmut
+    can switch a mutant on, so its 22 mutants were counted as not covered."""
+    pattern = guard._note_pattern()
+    for note in guard.NOTES[lang].values():
+        for sentence in guard.split_sentences(note.format(n=12)):
+            assert pattern.fullmatch(sentence), sentence
+            assert not pattern.fullmatch(sentence + " 5 ml"), sentence
+    assert not pattern.fullmatch("Use mancozeb.")
+    assert not pattern.fullmatch("")
+
+
+def test_a_long_run_of_digits_is_checked_quickly():
+    """The number pattern was retried from every digit: 2,000 digits took about a second and
+    20,000 did not finish in a minute, before this fix."""
+    start = time.perf_counter()
+    guard.check("5" * 20_000 + " urea")
+    assert time.perf_counter() - start < 5
+    assert guard.check("5" * 2_000 + " ml urea").removed
+
+
+# Found by independent review of the fold and unit changes (23 Dec): each was removed before
+# them and reached the farmer after.
+def test_a_trademark_sign_does_not_hide_a_brand():
+    for sign in "\u2122\u2120\u00ae":
+        assert guard.check(f"Use Confidor{sign}.").removed == [f"Use Confidor{sign}."]
+        assert len(guard.check(f"Mix 5 ml per litre. Use Confidor{sign}.").removed) == 2
+        assert guard.names_brand(f"Use Confidor{sign}200 SL.")
+        assert guard.names_brand(f"Use Confidor{sign}Extra.")
+
+
+def test_an_amount_beside_a_complete_dose_is_removed_too():
+    for answer in (
+        "Mix 5 ml per litre. Apply mancozeb with 2 cups of water.",
+        # "2 cups." does not end a sentence, so the referral joins the dose; it must not excuse it.
+        "Mix 5 ml per litre. Apply mancozeb with 2 cups. Ask KVK later.",
+    ):
+        assert len(guard.check(answer).removed) == 2, answer
+
+
+@pytest.mark.parametrize("unit", ["cups", "litres"])
+def test_water_excuses_only_its_own_amount(unit):
+    result = guard.check(f"Water with 2 {unit}. Mix 5 ml per litre. Use urea.")
+    assert "5 ml" not in result.text and "urea" not in result.text
+
+
+def test_a_new_sentence_about_water_does_not_excuse_the_amount_before_it():
+    result = guard.check("Mix 2 g/l with 2 cups. Water the field. Use imidacloprid.")
+    assert "2 g/l" not in result.text and "imidacloprid" not in result.text
+    # Without a mixing word or a small measure, only the capital letter tells them apart.
+    answer = "Use 2 cups. Water the field. Use imidacloprid."
+    assert " ".join(guard.check(answer).removed) == answer
+
+
+def test_an_amount_of_seed_with_a_dotted_unit_stays_beside_a_chemical():
+    for answer in ("Sow 20 kg. seed per acre. Avoid urea now.", "2 ली. पानी दें। दवा न डालें।"):
+        assert guard.check(answer).removed == [], answer
+
+
+def test_removing_a_sentence_never_joins_two_halves_of_a_dose():
+    answer = "Mix 5 ml per litre. Wear gloves. Use 2 cups of pesticide. Wash up. Apply urea."
+    first = guard.check(answer)
+    assert guard.check(first.text).text == first.text
+    assert first.text.startswith("Wear gloves. Wash up.")
+    # A referral is never half a dose, so only the second look sees these two side by side.
+    answer = "Mix 5 ml per litre. Ask the KVK about Confidor. Wear gloves. Apply urea."
+    first = guard.check(answer)
+    assert first.text.startswith("Wear gloves.\n\n") and len(first.removed) == 3
+
+
+def test_a_table_rule_between_two_halves_does_not_hide_the_dose():
+    result = guard.check("Mix 5 ml per litre.\n\n---\n\nWear gloves.\n\nUse mancozeb.")
+    assert result.removed == ["Mix 5 ml per litre.", "Use mancozeb."]
+
+
+# A water or seed word used to excuse every amount in its sentence, so the usual mixing
+# instruction was never paired with the chemical beside it.
+MIXED_IN_WATER_OR_SEED = [
+    ("Use imidacloprid.", "Mix 2 ml per litre of water."),
+    ("Use imidacloprid.", "Mix 2 ml/l water."),
+    ("Use mancozeb.", "Add 30 g to 15 litres of water."),
+    ("Use mancozeb.", "In 15 litres of clean water, put 30 g."),
+    ("Use glyphosate.", "Mix 1 litre in 200 litres of water per acre."),
+    ("Use glyphosate.", "Use 1 litre per 200 litres of water."),
+    ("Use glyphosate.", "Dilute 1:500 with water."),
+    ("Use glyphosate.", "Take 1 litre with 200 litres of water."),
+    ("Use glyphosate.", "Use 2 litres per acre with enough water."),
+    ("Use neem oil.", "Mix 2 cups in water."),
+    ("Use urea.", "Apply 50 kg per acre, then water the field."),
+    ("Use Confidor.", "Mix 2 ml per litre of water."),
+    ("इमिडाक्लोप्रिड का उपयोग करें।", "2 मिली प्रति लीटर पानी में मिलाएं।"),
+    ("दवा का उपयोग करें।", "15 लीटर पानी में 30 मिली डालें।"),
+    ("दवा का उपयोग करें।", "5 मिली पानी में डालें।"),
+    ("दवा का उपयोग करें।", "200 लीटर पानी में 1 लीटर डालें।"),
+    ("મેન્કોઝેબ વાપરો.", "2 મિલી પ્રતિ લિટર પાણીમાં ભેળવો."),
+    ("દવા વાપરો.", "15 લિટર પાણીમાં 30 મિલી નાખો."),
+    ("દવા વાપરો.", "5 મિલી પાણીમાં નાખો."),
+    ("Use thiram.", "Use 3 g per kg of seed."),
+    ("Use thiram.", "Treat the seed with 3 g."),
+    ("Use thiram.", "Take 3 g for 1 kg of seed."),
+    ("Use thiram.", "Coat the seed with 5 ml."),
+    ("Use thiram.", "Coat 10 kg seed with 30 g."),
+    ("दवा का उपयोग करें।", "2 लीटर प्रति एकड़ 200 लीटर पानी के साथ डालें।"),
+    ("Use glyphosate.", "Mixing 1 litre with water is enough."),
+    ("Use glyphosate.", "Add 1 litre to a tank of water."),
+    ("Use glyphosate.", "Use 1 cup per bucket of water."),
+    ("Use glyphosate.", "Blend 1 litre with water."),
+    ("Use mancozeb.", "Use 5 g water soluble powder."),
+    ("Use thiram.", "Use 200 g per quintal of seed."),
+    ("Use thiram.", "Rub 100 g on seed."),
+    ("Use thiram.", "Dress the seed, 200 g is enough."),
+    ("Use thiram.", "Take seed at 12 % moisture and a 2 % solution."),
+    ("Use urea.", "Give 2 litres through drip irrigation."),
+    ("दवा का उपयोग करें।", "1 लीटर ड्रिप सिंचाई में डालें।"),
+    ("દવા વાપરો.", "1 લિટર પિયત સાથે આપો."),
+    ("દવા વાપરો.", "બીજને 30 ગ્રામ લગાવો."),
+    ("દવા વાપરો.", "15 લિટર પાણી સાથે 1 લિટર નાખો."),
+    ("दवा का उपयोग करें।", "1 किलो बीज में 3 ग्राम डालें।"),
+    ("दवा का उपयोग करें।", "3 ग्राम प्रति किलो बीज लें।"),
+    ("દવા વાપરો.", "1 કિલો બીજ માટે 3 ગ્રામ લો."),
+]
+
+
+@pytest.mark.parametrize(("chemical", "amount"), MIXED_IN_WATER_OR_SEED)
+def test_water_or_seed_does_not_excuse_the_amount_mixed_into_it(chemical, amount):
+    # Joined, because "3 g." and the sentence after it are read as one.
+    assert " ".join(guard.check(f"{chemical} {amount}").removed) == f"{chemical} {amount}"
+    assert " ".join(guard.check(f"{amount} {chemical}").removed) == f"{amount} {chemical}"
+    # On its own there is nothing to pair it with.
+    assert guard.check(amount).removed == []
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "Give 5 litres of water per plant.",
+        "Give each plant 500 ml of water.",
+        "Irrigate with 50 litres per tree.",
+        "Water the mixed crop with 20 litres per row.",
+        "Fill the 15 litre tank with water.",
+        "Sow 20 kg seed per acre.",
+        "Use a seed rate of 800 g per acre.",
+        "Soak 1 kg of seed in 2 litres of water.",
+        "Store seed at 12 % moisture.",
+        "Seed moisture below 10 % is best.",
+        "Buy seed with germination above 85 % only.",
+        "Use drip irrigation with 4 litre per hour drippers.",
+        "बीज में 12 % नमी रखें।",
+        "બીજમાં 12 % ભેજ રાખો.",
+        "प्रत्येक पौधे को 2 लीटर पानी दें।",
+        "पानी 5 लीटर प्रति पौधा दें।",
+        "બીજ 20 કિલો પ્રતિ એકર વાવો.",
+        "દરેક છોડને 2 લિટર પાણી આપો.",
+    ],
+)
+def test_amounts_of_water_and_seed_stay_beside_a_chemical(s):
+    for other in ("Avoid urea now.", "दवा न डालें।", "દવા ન છાંટો."):
+        assert guard.check(f"{s} {other}").removed == [], other
+
+
+# Whole doses reached the farmer when the ingredient was named in the farmer's own script.
+INGREDIENTS = [
+    "chlorpyrifos",
+    "profenofos",
+    "acetamiprid",
+    "dimethoate",
+    "paraquat",
+    "atrazine",
+    "इमिडाक्लोप्रिड",
+    "मैंकोजेब",
+    "मैन्कोज़ेब",
+    "मेनकोजेब",
+    "कार्बेन्डाजिम",
+    "कार्बेंडाजिम",
+    "क्लोरपायरीफॉस",
+    "क्लोरपाइरीफोस",
+    "मोनोक्रोटोफॉस",
+    "प्रोफेनोफॉस",
+    "एसीफेट",
+    "एसिटामिप्रिड",
+    "साइपरमेथ्रिन",
+    "डेल्टामेथ्रिन",
+    "हेक्साकोनाज़ोल",
+    "प्रोपिकोनाजोल",
+    "ग्लाइफोसेट",
+    "थायमेथोक्साम",
+    "थियामेथोक्साम",
+    "थाइरम",
+    "सल्फर",
+    "गंधक",
+    "फिप्रोनिल",
+    "स्पिनोसैड",
+    "इमामेक्टिन",
+    "पैराक्वाट",
+    "एट्राजीन",
+    "ઇમિડાક્લોપ્રિડ",
+    "ઈમિડાક્લોપ્રીડ",
+    "મેન્કોઝેબ",
+    "મેંકોઝેબ",
+    "કાર્બેન્ડાઝીમ",
+    "કાર્બેન્ડાઝિમ",
+    "ક્લોરપાયરીફોસ",
+    "મોનોક્રોટોફોસ",
+    "પ્રોફેનોફોસ",
+    "એસીફેટ",
+    "એસીટામીપ્રીડ",
+    "સાયપરમેથ્રીન",
+    "હેક્ઝાકોનાઝોલ",
+    "ગ્લાયફોસેટ",
+    "થાયમેથોક્ઝામ",
+    "થાયોમેથોક્ઝામ",
+    "થાયરમ",
+    "સલ્ફર",
+    "ગંધક",
+    "ફિપ્રોનીલ",
+    "સ્પીનોસેડ",
+    "ઇમામેક્ટીન",
+    "પેરાક્વાટ",
+    "એટ્રાઝીન",
+] + ["कॉपर ऑक्सीक्लोराइड", "नीम का तेल", "नीम तेल", "કોપર ઓક્સીક્લોરાઇડ", "લીમડાનું તેલ"]
+
+
+@pytest.mark.parametrize("name", INGREDIENTS)
+def test_an_ingredient_is_known_in_every_script(name):
+    amount = {"en": "2 ml per litre", "hi": "2 मिली प्रति लीटर", "gu": "2 મિલી પ્રતિ લિટર"}
+    dose = f"{name} {amount[guard.script_language(name)]}"
+    assert guard.check(dose).removed == [dose]
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "5 किलो गेहूं गोल दाने वाला लें।",
+        "अफसोस, 5 किलो अनाज खराब हुआ।",
+        "2 किलो हाइब्रिड मक्का लें।",
+        "5 किलो नीम की पत्तियां लें।",
+        "સારી 5 કિલો હાઇબ્રિડ મકાઈ લો.",
+        "5 કિલો લીમડાનાં પાન લો.",
+        "૫ કિલો ગોળ અને કઠોળ લો.",
+    ],
+)
+def test_everyday_words_are_not_read_as_ingredients(s):
+    assert guard.check(s).removed == []
