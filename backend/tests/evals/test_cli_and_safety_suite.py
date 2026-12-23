@@ -552,10 +552,10 @@ def test_ls_shows_the_judge_flag_and_never_a_key(tmp_path, capsys):
         (tmp_path / f"{name}.json").write_text(json.dumps(report), encoding="utf-8")
     env = {"EVAL_X_BASE_URL": "https://x.example/v1", "EVAL_X_API_KEY": "canary-key"}
 
-    assert main(["ls", "--json", "--dir", str(tmp_path)], env=env) == 0
+    assert cli.main(["ls", "--json", "--dir", str(tmp_path)], env=env) == 0
     as_json = capsys.readouterr().out
     assert [r["judge_is_trusted"] for r in json.loads(as_json)["reports"]] == [True, False, None]
-    assert main(["ls", "--dir", str(tmp_path)], env=env) == 0
+    assert cli.main(["ls", "--dir", str(tmp_path)], env=env) == 0
     as_text = capsys.readouterr().out
     assert "trusted=True" in as_text and "trusted=False" in as_text and "trusted=None" in as_text
     assert "canary-key" not in as_json + as_text
