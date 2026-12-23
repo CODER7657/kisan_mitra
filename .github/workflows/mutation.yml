@@ -21,7 +21,7 @@ jobs:
       run:
         working-directory: backend
     env:
-      # Measured 111 of 111 mutants killed (100%) on 2026-11-08; the floor leaves a margin
+      # Measured 294 of 301 mutants caught (97.7%) on 2026-12-23; the floor leaves a margin
       # for new code whose first tests miss a mutant, without letting the score slide.
       MUTATION_FLOOR: "90"
     steps:
@@ -32,7 +32,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
-      # Separate step: mutmut needs a newer click than the app pins (see the file).
+      # Separate step: only this job needs mutmut (see the file).
       - run: pip install -r requirements-mutation.txt
       - name: mutmut run (survivors are reported, not failed on)
         run: |
