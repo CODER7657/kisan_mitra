@@ -2,13 +2,13 @@
 # 9.0.3 fixes PYSEC-2026-1845; schemathesis 4 allows <10.
 pytest==9.2.0
 # Contract fuzzing (tests/test_contract_fuzz.py); hypothesis pinned so runs reproduce.
-schemathesis==4.34.4
-hypothesis==6.170.24
+schemathesis==4.36.4
+hypothesis==6.177.1
 # CI quality and security gates (.github/workflows/backend-tests.yml, scripts/ci-local.sh).
-ruff==0.17.6
+ruff==0.17.8
 pytest-cov==7.1.0
 pip-audit==2.10.1
 bandit==1.9.4
 # mypy --strict on kisan/ and main.py (backend/mypy.ini); onnxruntime and vercel_blob ship no
 # types and are listed there. No stubs packages needed: every other import is typed.
-mypy==2.4.1
+mypy==2.5.0
