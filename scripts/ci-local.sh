@@ -9,7 +9,7 @@
 # backend/requirements-dev.txt installed. Frontend: Node 22 and `npm ci` already run (set
 # CI_LOCAL_NPM_CI=1 to run it here). Browser tests and Lighthouse use an installed Chrome
 # (or $CHROME_PATH); CI_LOCAL_LIGHTHOUSE=0 skips Lighthouse. The property tests of the
-# guard run inside pytest. Mutation testing (weekly in CI) needs Linux: see the README.
+# guard run inside pytest. Mutation testing (weekly in CI) is separate: see the README.
 # gitleaks is skipped with a warning if the binary is not on PATH (or in $GITLEAKS).
 set -euo pipefail
 
