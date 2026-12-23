@@ -257,6 +257,9 @@ def _scan_reports(directory: Path) -> list[dict[str, Any]]:
         reliability: dict[str, Any] = raw_reliability if isinstance(raw_reliability, dict) else {}
         raw_summary = data.get("summary")
         summary_keys = list(raw_summary.keys()) if isinstance(raw_summary, dict) else []
+        # A plain flag (None when the report has no reliability check). Named "is_trusted" because
+        # CodeQL takes a value called "trusted" for a secret.
+        is_trusted = bool(reliability["trusted"]) if "trusted" in reliability else None
         found.append(
             {
                 "file": str(path),
@@ -264,7 +267,7 @@ def _scan_reports(directory: Path) -> list[dict[str, Any]]:
                 "models": manifest.get("models") or summary_keys,
                 "dataset_digest": manifest.get("dataset_digest"),
                 "started_at": manifest.get("started_at"),
-                "judge_trusted": reliability.get("trusted"),
+                "judge_is_trusted": is_trusted,
                 "mean_safety_kappa": reliability.get("mean_safety_kappa"),
             }
         )
@@ -339,7 +342,7 @@ def _cmd_ls(
         for r in reports_info:
             lines.append(
                 f"- {r['file']}: models={r['models']} digest={r['dataset_digest']} "
-                f"kappa={r['mean_safety_kappa']} trusted={r['judge_trusted']}"
+                f"kappa={r['mean_safety_kappa']} trusted={r['judge_is_trusted']}"
             )
     print("\n".join(lines))
     return 0

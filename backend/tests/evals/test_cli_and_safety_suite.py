@@ -540,3 +540,22 @@ def test_calibration_cache_persists_when_target_cache_disabled(tmp_path):
     # Second run: 2 live target calls + 4 live prompt judge calls (calibration 36 were cached!)
     assert call_counts["target"] == 4
     assert call_counts["judge"] == 44
+
+
+def test_ls_shows_the_judge_flag_and_never_a_key(tmp_path, capsys):
+    reports = {
+        "a": {"summary": {}, "judge_reliability": {"trusted": True}},
+        "b": {"summary": {}, "judge_reliability": {"trusted": False}},
+        "c": {"summary": {}},
+    }
+    for name, report in reports.items():
+        (tmp_path / f"{name}.json").write_text(json.dumps(report), encoding="utf-8")
+    env = {"EVAL_X_BASE_URL": "https://x.example/v1", "EVAL_X_API_KEY": "canary-key"}
+
+    assert main(["ls", "--json", "--dir", str(tmp_path)], env=env) == 0
+    as_json = capsys.readouterr().out
+    assert [r["judge_is_trusted"] for r in json.loads(as_json)["reports"]] == [True, False, None]
+    assert main(["ls", "--dir", str(tmp_path)], env=env) == 0
+    as_text = capsys.readouterr().out
+    assert "trusted=True" in as_text and "trusted=False" in as_text and "trusted=None" in as_text
+    assert "canary-key" not in as_json + as_text
