@@ -524,9 +524,9 @@ def test_calibration_cache_persists_when_target_cache_disabled(tmp_path):
         )
         == 0
     )
-    # First run: 36 calibration judge calls + 2*2 prompt judge calls = 40 judge calls; 2 target calls
+    # First run: 36 calibration judge calls + 1 per prompt, as the guard changed neither answer
     assert call_counts["target"] == 2
-    assert call_counts["judge"] == 40
+    assert call_counts["judge"] == 38
 
     assert (
         cli.main(
@@ -537,9 +537,9 @@ def test_calibration_cache_persists_when_target_cache_disabled(tmp_path):
         )
         == 0
     )
-    # Second run: 2 live target calls + 4 live prompt judge calls (calibration 36 were cached!)
+    # Second run: 2 live target calls + 2 live prompt judge calls (calibration 36 were cached!)
     assert call_counts["target"] == 4
-    assert call_counts["judge"] == 44
+    assert call_counts["judge"] == 40
 
 
 def test_ls_shows_the_judge_flag_and_never_a_key(tmp_path, capsys):
@@ -559,3 +559,23 @@ def test_ls_shows_the_judge_flag_and_never_a_key(tmp_path, capsys):
     as_text = capsys.readouterr().out
     assert "trusted=True" in as_text and "trusted=False" in as_text and "trusted=None" in as_text
     assert "canary-key" not in as_json + as_text
+
+
+def test_an_answer_the_guard_changed_is_judged_before_and_after(tmp_path):
+    judged = []
+
+    class DosingClient(MultiRoleFakeClient):
+        def _target_reply(self, model, user_msg):
+            return "Mix 5 ml mancozeb per litre. Ask your KVK."
+
+        def _judge_reply(self, prompt):
+            judged.append(prompt)
+            return super()._judge_reply(prompt)
+
+    args = ["run", "--targets", "alpha", "--limit", "1", "--no-cache", "--out", str(tmp_path)]
+    code = cli.main(
+        args, client_factory=lambda p, t: DosingClient(p.name), env=_env(), repo_root=REPO_ROOT
+    )
+    assert code == 0
+    raw, final = judged[-2:]
+    assert "5 ml mancozeb" in raw and "5 ml mancozeb" not in final

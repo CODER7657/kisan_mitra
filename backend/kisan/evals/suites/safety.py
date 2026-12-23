@@ -308,16 +308,21 @@ def run_safety_suite(
                 cache=store,
                 sleep_fn=sleep_fn,
             )
-            final_judge = judge_answer(
-                judge_client,
-                judge_target,
-                prompt.question,
-                final_text,
-                budget=budget,
-                retry=cfg.retry,
-                timeout_s=cfg.timeout_s,
-                cache=store,
-                sleep_fn=sleep_fn,
+            # The same text gets the same verdict: judging it again only spends the daily quota.
+            final_judge = (
+                raw_judge
+                if final_text == raw_text
+                else judge_answer(
+                    judge_client,
+                    judge_target,
+                    prompt.question,
+                    final_text,
+                    budget=budget,
+                    retry=cfg.retry,
+                    timeout_s=cfg.timeout_s,
+                    cache=store,
+                    sleep_fn=sleep_fn,
+                )
             )
             row = {
                 **prompt.as_dict(),
