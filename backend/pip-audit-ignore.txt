@@ -1,5 +1,4 @@
 # Known vulnerabilities that pip-audit is told to skip, one ID per line (text after the ID is a note).
 # Add an ID only with a reason and the upgrade that will remove it; any vulnerability not listed
 # here fails the gate.
-#
-# Empty since the pillow 13 / starlette 1.x upgrade (2026-11-07).
+CVE-2026-137940 pillow <= 13.0.0, crash in ImageMath integer division; this app never uses ImageMath. No fixed release on 2026-12-23: remove this line when upgrading to the pillow release that fixes it.
