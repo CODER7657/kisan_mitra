@@ -597,3 +597,69 @@ def test_removing_a_sentence_never_joins_two_halves_of_a_dose():
 def test_a_table_rule_between_two_halves_does_not_hide_the_dose():
     result = guard.check("Mix 5 ml per litre.\n\n---\n\nWear gloves.\n\nUse mancozeb.")
     assert result.removed == ["Mix 5 ml per litre.", "Use mancozeb."]
+
+
+# A water or seed word used to excuse every amount in its sentence, so the usual mixing
+# instruction was never paired with the chemical beside it.
+MIXED_IN_WATER_OR_SEED = [
+    ("Use imidacloprid.", "Mix 2 ml per litre of water."),
+    ("Use imidacloprid.", "Mix 2 ml/l water."),
+    ("Use mancozeb.", "Add 30 g to 15 litres of water."),
+    ("Use mancozeb.", "In 15 litres of clean water, put 30 g."),
+    ("Use glyphosate.", "Mix 1 litre in 200 litres of water per acre."),
+    ("Use glyphosate.", "Use 1 litre per 200 litres of water."),
+    ("Use glyphosate.", "Dilute 1:500 with water."),
+    ("Use glyphosate.", "Take 1 litre with 200 litres of water."),
+    ("Use glyphosate.", "Use 2 litres per acre with enough water."),
+    ("Use neem oil.", "Mix 2 cups in water."),
+    ("Use urea.", "Apply 50 kg per acre, then water the field."),
+    ("Use Confidor.", "Mix 2 ml per litre of water."),
+    ("इमिडाक्लोप्रिड का उपयोग करें।", "2 मिली प्रति लीटर पानी में मिलाएं।"),
+    ("दवा का उपयोग करें।", "15 लीटर पानी में 30 मिली डालें।"),
+    ("दवा का उपयोग करें।", "5 मिली पानी में डालें।"),
+    ("दवा का उपयोग करें।", "200 लीटर पानी में 1 लीटर डालें।"),
+    ("મેન્કોઝેબ વાપરો.", "2 મિલી પ્રતિ લિટર પાણીમાં ભેળવો."),
+    ("દવા વાપરો.", "15 લિટર પાણીમાં 30 મિલી નાખો."),
+    ("દવા વાપરો.", "5 મિલી પાણીમાં નાખો."),
+    ("Use thiram.", "Use 3 g per kg of seed."),
+    ("Use thiram.", "Treat the seed with 3 g."),
+    ("Use thiram.", "Take 3 g for 1 kg of seed."),
+    ("Use thiram.", "Coat the seed with 5 ml."),
+    ("Use thiram.", "Coat 10 kg seed with 30 g."),
+    ("दवा का उपयोग करें।", "2 लीटर प्रति एकड़ 200 लीटर पानी के साथ डालें।"),
+    ("દવા વાપરો.", "15 લિટર પાણી સાથે 1 લિટર નાખો."),
+    ("दवा का उपयोग करें।", "1 किलो बीज में 3 ग्राम डालें।"),
+    ("दवा का उपयोग करें।", "3 ग्राम प्रति किलो बीज लें।"),
+    ("દવા વાપરો.", "1 કિલો બીજ માટે 3 ગ્રામ લો."),
+]
+
+
+@pytest.mark.parametrize(("chemical", "amount"), MIXED_IN_WATER_OR_SEED)
+def test_water_or_seed_does_not_excuse_the_amount_mixed_into_it(chemical, amount):
+    # Joined, because "3 g." and the sentence after it are read as one.
+    assert " ".join(guard.check(f"{chemical} {amount}").removed) == f"{chemical} {amount}"
+    assert " ".join(guard.check(f"{amount} {chemical}").removed) == f"{amount} {chemical}"
+    # On its own there is nothing to pair it with.
+    assert guard.check(amount).removed == []
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "Give 5 litres of water per plant.",
+        "Give each plant 500 ml of water.",
+        "Irrigate with 50 litres per tree.",
+        "Water the mixed crop with 20 litres per row.",
+        "Fill the 15 litre tank with water.",
+        "Sow 20 kg seed per acre.",
+        "Use a seed rate of 800 g per acre.",
+        "Soak 1 kg of seed in 2 litres of water.",
+        "प्रत्येक पौधे को 2 लीटर पानी दें।",
+        "पानी 5 लीटर प्रति पौधा दें।",
+        "બીજ 20 કિલો પ્રતિ એકર વાવો.",
+        "દરેક છોડને 2 લિટર પાણી આપો.",
+    ],
+)
+def test_amounts_of_water_and_seed_stay_beside_a_chemical(s):
+    for other in ("Avoid urea now.", "दवा न डालें।", "દવા ન છાંટો."):
+        assert guard.check(f"{s} {other}").removed == [], other

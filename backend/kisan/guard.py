@@ -423,12 +423,53 @@ def names_brand(sentence: str) -> bool:
     return bool(BRAND.search(fold(sentence)))
 
 
-# A quantity about seed or water is advice, not a dose: "20 kg seed per acre",
-# "2 litres of water per plant". Such a sentence never pairs with a chemical one.
-NOT_A_DOSE = re.compile(
-    r"\bseeds?\b|\bwater(?:ing)?\b|\birrigat\w*|beej|paani|बीज|पानी|सिंचाई|બીજ|પાણી|પિયત",
+# A quantity of water or seed is advice, not a dose: "20 kg seed per acre", "2 litres of water
+# per plant". Such a sentence never pairs with a chemical one. The word excuses only amounts
+# that can be its own: "Mix 2 ml per litre of water" and "3 g per kg of seed" are doses.
+_WATER = r"(?:\bwater(?![\w-])|paani|पानी|પાણી)"
+_SEED = r"(?:\bseeds?\b|beej|बीज|બીજ)"
+WATERING = re.compile(rf"{_WATER}|\bwatering\b|\birrigat\w*|सिंचाई|પિયત", re.IGNORECASE)
+SEED = re.compile(_SEED, re.IGNORECASE)
+_LITRES = (
+    r"(?:lit(?:re|er)s?|lit|lt|ltrs?|l|cups?|लीटर|लिटर|लि\.|ली\.?|कप|લિટર|લીટર|લિ\.|લી\.|કપ)"
+    r"\.?(?![a-z])"
+)
+_WEIGHT = (
+    r"(?:kgs?|kilo(?:gram)?s?|g|gms?|gramm?e?s?|quintals?|bags?|packets?|किलो(?:ग्राम)?|ग्राम"
+    r"|(?:कि\.?)?ग्रा|क्विंटल|बोरी|थैली|पैकेट|કિલો(?:ગ્રામ)?|ગ્રામ|(?:કિ\.?)?ગ્રા|ક્વિન્ટલ|મણ|થેલી|પેકેટ)"
+    r"\.?(?![a-z])"
+)
+WATER_AMOUNT = re.compile(rf"{NUMBER}\s*{_LITRES}", re.IGNORECASE)
+SEED_AMOUNT = re.compile(rf"{NUMBER}\s*{_WEIGHT}", re.IGNORECASE)
+# "2 litres of water", "20 kg seed". In Hindi and Gujarati "5 मिली पानी में" is 5 ml put into
+# water, so with "in" after it only a measure in litres is the water's own.
+_CLEAN = r"(?:of\s+)?(?:(?:clean|fresh|plain|warm|साफ|स्वच्छ|સાફ|ચોખ્ખા|ચોખ્ખું)\s+)?"
+_IN = r"\s*(?:में|માં|mein\b|me\b)"
+OWN_AMOUNT = re.compile(
+    rf"{NUMBER}\s*(?:{_LITRES}\s*{_CLEAN}{_WATER}|{_UNIT}\s*{_CLEAN}(?:{_WATER}|{_SEED})(?!{_IN}))",
     re.IGNORECASE,
 )
+# Words for putting one thing into another: no other amount in the sentence is excused.
+MIXED = re.compile(
+    r"\bmix\b|\bdilut|\bdissolv|\bstir\b|\btreat|मिला|घोल|उपचार|ભેળવ|મિક્સ|ઓગાળ|માવજત"
+    rf"|\b(?:in|into|with\s+(?:enough|sufficient|plenty))\s+{_CLEAN}{_WATER}"
+    rf"|(?:{_WATER}|{_SEED})(?:{_IN}|\s*(?:के लिए|માટે|દીઠ))"
+    r"|(?:\bper\s*|/\s*|प्रति\s*|પ્રતિ\s*)(?:kg|kilo|lit|l\b|किलो|लीटर|लिटर|કિલો|લિટર|લીટર)",
+    re.IGNORECASE,
+)
+
+
+def _gives_an_amount(text: str) -> bool:
+    """An amount of something other than water or seed."""
+    rest, own = OWN_AMOUNT.subn(" ", text)
+    # Beside an amount that is the water's own, another one is what goes into it: "1 litre with
+    # 200 litres of water". Only without one can "Irrigate with 50 litres" be about the water.
+    if not own and not MIXED.search(text):
+        if WATERING.search(text):
+            rest = WATER_AMOUNT.sub(" ", rest)
+        if SEED.search(text):
+            rest = SEED_AMOUNT.sub(" ", rest)
+    return bool(QUANTITY.search(rest))
 
 
 def _quantity_only(sentence: str) -> bool:
@@ -442,7 +483,7 @@ def _quantity_only(sentence: str) -> bool:
     for part, following in zip(parts, [*parts[1:], ""], strict=True):
         cut_off = QUANTITY_DOT_END.search(part) and not re.match("[A-Z]", following)
         about = f"{part} {following}" if cut_off else part
-        if QUANTITY.search(part) and not NOT_A_DOSE.search(about):
+        if QUANTITY.search(part) and _gives_an_amount(about):
             return True
     return False
 
@@ -486,7 +527,7 @@ def split_doses(sentences: list[str]) -> set[int]:
 
     "Mix 2 ml per litre. Use imidacloprid." says the same as one dose sentence, so an
     amount-only sentence next to one that names a chemical (either order) is removed as
-    a pair. Seed and water quantities are exempt, so seed rate and watering advice stay.
+    a pair. Amounts of seed and water are exempt, so seed rate and watering advice stay.
     """
     flagged: set[int] = set()
     # One sentence may sit between the two halves ("Mix 2 ml. Wear gloves. Use imidacloprid.").
