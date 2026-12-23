@@ -22,7 +22,6 @@ markdown-it-py==4.3.0
 MarkupSafe==3.0.4
 mdurl==0.1.2
 openai==2.54.0
-orjson==3.13.0
 pydantic==2.14.4
 pydantic-extra-types==2.11.1
 pydantic-settings==2.16.3

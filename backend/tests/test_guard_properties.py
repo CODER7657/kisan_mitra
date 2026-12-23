@@ -208,6 +208,41 @@ def test_the_guard_is_idempotent(answer, question):
     assert not twice.removed and not twice.kvk_added
 
 
+# Short sentences that interact: half doses, whole doses, brands and what sits between them.
+PIECES = st.sampled_from(
+    [
+        "Mix 5 ml per litre.",
+        "Mix **5** ml per litre.",
+        "પ્રતિ લિટર 2 મિલિ ભેળવો.",
+        "Use imidacloprid.",
+        "फिर दवा छिड़कें।",
+        "Use Confidor\u2122.",
+        "Use Confidor\u2122200 SL.",
+        "Use 2 cups of pesticide.",
+        "Apply mancozeb with 2 cups. Ask KVK later.",
+        "Ask the KVK about Confidor.",
+        "Apply mancozeb with 2 cups of water.",
+        "Mix 2 ml per litre of water.",
+        "Use 3 g per kg of seed.",
+        "Give 5 litres of water per plant.",
+        "Sow 20 kg seed per acre.",
+        "Water with 2 cups.",
+        "Wear gloves.",
+        "Ask your KVK which fungicide to use.",
+        "---",
+    ]
+)
+
+
+@PROPERTY
+@given(answers(PIECES))
+def test_no_half_of_a_dose_is_left_beside_the_other(answer):
+    once = guard.check(answer)
+    left = [s for s in sentences(body(once, language("", answer))) if re.search(r"\w", s)]
+    assert guard.split_doses(left) == set(), once.text
+    assert guard.check(once.text, "", language("", answer)).text == once.text
+
+
 @PROPERTY
 @given(answers(), st.sampled_from(["", "How often should I water wheat?", "गेहूं कब बोएं?"]))
 def test_harmless_answers_with_numbers_are_untouched(answer, question):
