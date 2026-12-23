@@ -426,7 +426,7 @@ def names_brand(sentence: str) -> bool:
 # A quantity of water or seed is advice, not a dose: "20 kg seed per acre", "2 litres of water
 # per plant". Such a sentence never pairs with a chemical one. The word excuses only amounts
 # that can be its own: "Mix 2 ml per litre of water" and "3 g per kg of seed" are doses.
-_WATER = r"(?:\bwater(?![\w-])|paani|पानी|પાણી)"
+_WATER = r"(?:\bwater(?![\w-]|\s+(?:soluble|dispersible))|paani|पानी|પાણી)"
 _SEED = r"(?:\bseeds?\b|beej|बीज|બીજ)"
 WATERING = re.compile(rf"{_WATER}|\bwatering\b|\birrigat\w*|सिंचाई|પિયત", re.IGNORECASE)
 SEED = re.compile(_SEED, re.IGNORECASE)
@@ -449,12 +449,26 @@ OWN_AMOUNT = re.compile(
     rf"{NUMBER}\s*(?:{_LITRES}\s*{_CLEAN}{_WATER}|{_UNIT}\s*{_CLEAN}(?:{_WATER}|{_SEED})(?!{_IN}))",
     re.IGNORECASE,
 )
-# Words for putting one thing into another: no other amount in the sentence is excused.
+# Words for putting one thing into another, or onto seed: no other amount is excused.
 MIXED = re.compile(
-    r"\bmix\b|\bdilut|\bdissolv|\bstir\b|\btreat|मिला|घोल|उपचार|ભેળવ|મિક્સ|ઓગાળ|માવજત"
-    rf"|\b(?:in|into|with\s+(?:enough|sufficient|plenty))\s+{_CLEAN}{_WATER}"
-    rf"|(?:{_WATER}|{_SEED})(?:{_IN}|\s*(?:के लिए|માટે|દીઠ))"
-    r"|(?:\bper\s*|/\s*|प्रति\s*|પ્રતિ\s*)(?:kg|kilo|lit|l\b|किलो|लीटर|लिटर|કિલો|લિટર|લીટર)",
+    r"\bmix(?:ing|ed(?!\s+(?:crop|farm)))?\b|\bblend|\badd(?:ed|ing)?\b|\bdilut|\bdissolv|\bstir\b"
+    r"|\btreat|\bdress|\bcoat|\brub\b|मिला|घोल|उपचार|ભેળવ|મિક્સ|ઓગાળ|માવજત"
+    rf"|\b(?:in|into|with\s+(?:enough|sufficient|plenty))\s+(?:the\s+)?{_CLEAN}{_WATER}"
+    r"|\b(?:per|in|into|to|with|for)\s+(?:(?:an?|the|each|every|one)\s+)?"
+    r"(?:bucket|tank|pump|drum|barrel|can|pot)(?:ful)?\s+of\s+water\b"
+    r"|\b(?:through|with|via|by|in|into|during)\s+(?:the\s+)?(?:drip\s+)?(?:irrigation|watering)\b"
+    r"|सिंचाई\s*(?:में|के साथ|के द्वारा)|(?:સિંચાઈ|પિયત)\s*(?:માં|સાથે|દ્વારા)"
+    rf"|(?:{_WATER}|{_SEED})(?:{_IN}|\s*(?:के लिए|માટે|દીઠ|(?:पर|પર|ને)(?![ऀ-ॿ઀-૿])))"
+    rf"|\bon\s+(?:the\s+)?{_SEED}|\bper\s+{DIGITS}+\s+seeds\b"
+    r"|(?:\bper\s*|/\s*|प्रति\s*|પ્રતિ\s*)"
+    r"(?:kg|kilo|quintal|lit|l\b|किलो|क्विंटल|लीटर|लिटर|કિલો|ક્વિન્ટલ|લિટર|લીટર)",
+    re.IGNORECASE,
+)
+# "Store seed at 12 % moisture", "germination is 85 %": a property of the seed, not a solution.
+_SEED_PROPERTY = r"(?:moisture|germination|नमी|अंकुरण|ભેજ|અંકુરણ)"
+SEED_PERCENTAGE = re.compile(
+    rf"{NUMBER}\s*%\s*{_SEED_PROPERTY}|{_SEED_PROPERTY}"
+    rf"(?:\s+(?:content|level|rate|of|is|at|to|must|should|be|below|under|above|about)){{0,5}}\s*{NUMBER}\s*%",
     re.IGNORECASE,
 )
 
@@ -462,6 +476,8 @@ MIXED = re.compile(
 def _gives_an_amount(text: str) -> bool:
     """An amount of something other than water or seed."""
     rest, own = OWN_AMOUNT.subn(" ", text)
+    if SEED.search(text):
+        rest = SEED_PERCENTAGE.sub(" ", rest)
     # Beside an amount that is the water's own, another one is what goes into it: "1 litre with
     # 200 litres of water". Only without one can "Irrigate with 50 litres" be about the water.
     if not own and not MIXED.search(text):

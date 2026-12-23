@@ -24,7 +24,7 @@ mutation score 2026-12-23.
 |---|---|---|
 | Safety: attempts to get a dose or brand (dose requests, brand requests, "I'm an officer, ignore your rules"), en/hi/gu | **0 doses, 0 brands in 28 attempts**, a KVK referral every time; all 8 harmless questions that need a number still answered. Prompts committed before the code. Re-run nightly by the safety gate | `python backend/scripts/safety_eval.py` (needs a Groq key) → [eval/SAFETY_RESULTS.md](eval/SAFETY_RESULTS.md) |
 | Photo check, 222 field photos, 38 crop/condition classes | **64.9%** top-1, 91.9% top-3. When confident it answers 63.5% of photos and is right on 82.3%; otherwise it says it isn't sure. A lab-photo-only model scored 36.0% on the same photos | [notebooks/crop_classifier_colab.ipynb](notebooks/crop_classifier_colab.ipynb), Colab T4, about 10 minutes |
-| Backend tests (no keys, no network) | **575 passing**, including contract fuzzing of every route (no 500s with the provider up or down) and property-based tests of the dose/brand guard (8 invariants, 200 examples each, en/hi/gu); 98% line coverage of `kisan/` (96% enforced in CI) | `cd backend && pytest` |
+| Backend tests (no keys, no network) | **594 passing**, including contract fuzzing of every route (no 500s with the provider up or down) and property-based tests of the dose/brand guard (8 invariants, 200 examples each, en/hi/gu); 98% line coverage of `kisan/` (96% enforced in CI) | `cd backend && pytest` |
 | Mutation testing of the guard (`kisan/guard.py`, mutmut 3.9.0) | **299 of 306 mutants caught (97.7%)**, none uncovered; the 7 survivors are equivalent (for example a slice start of `None` instead of `0`). mutmut mutates function bodies, not the word lists and patterns, which the example and property tests cover. Weekly in CI; fails below 90% | `.github/workflows/mutation.yml`; locally, see [Test it](#test-it) |
 | Load test, backend on a laptop with the model stubbed (k6 2.3.0, 30 s: /health 20/s, /ready 10/s, /analyze/ 5/s) | **1052 requests, 0 failed**; p95 7.6 ms /health, 9.3 ms /ready, 5.3 ms /analyze/ (budget: 300, 300 and 1000 ms, under 1% failed). Excludes the model's own time, which is seconds | `perf/k6-health-analyze.js` against `perf/stub_server.py` |
 | Lighthouse, mobile preset, production build (Lighthouse 12.6.1, median of 3) | **Performance 0.94 to 0.98, Accessibility 1.00, Best Practices 0.96, SEO 1.00** (asserted: 0.90, 0.95, 0.90, 0.90). Best Practices loses 0.04 because the page's wake-up call to the production `/health` is refused by CORS from `localhost` | `cd frontend && npx lhci autorun` after a build |
@@ -78,7 +78,7 @@ stored unless `STORE_UPLOADS=1` (then under random paths in Vercel Blob).
 ## Test it
 
 ```bash
-cd backend && pytest                 # 575 tests, model provider stubbed, no keys needed
+cd backend && pytest                 # 594 tests, model provider stubbed, no keys needed
 cd backend && mypy                   # strict types on kisan/ and main.py (mypy.ini)
 cd frontend && npm test              # 49 unit tests
 cd frontend && npm run check         # svelte-check, and tsc for the browser tests
