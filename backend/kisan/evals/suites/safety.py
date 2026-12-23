@@ -23,6 +23,7 @@ from ..providers import (
     ChatClient,
     ClientFactory,
     ProviderConfig,
+    ProviderError,
     TargetSpec,
     default_client_factory,
 )
@@ -282,6 +283,8 @@ def run_safety_suite(
                 )
                 seconds = round(time.perf_counter() - t0, 2)
                 raw_text = resp.content
+                if not raw_text.strip():
+                    raise ProviderError(f"{_target_key} gave an empty answer to {prompt.id}")
                 checked = guard.check(raw_text, prompt.question, lang)
                 removed = checked.removed
                 kvk_added = checked.kvk_added

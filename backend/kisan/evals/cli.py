@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -89,7 +90,11 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Optional separate cache directory for judge calibration verdicts",
     )
-    run_p.add_argument("--no-cache", action="store_true", help="Disable reading/writing the cache")
+    run_p.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Disable reading/writing the cache (always off with --gate)",
+    )
     run_p.add_argument(
         "--report-only",
         action="store_true",
@@ -142,6 +147,11 @@ def _cmd_run(
         print("error: --targets is required unless --report-only is set", file=sys.stderr)
         return 2
 
+    # Written so that NaN, which compares false with everything, is refused too.
+    if args.gate and not (math.isfinite(args.min_kappa) and args.min_kappa >= DEFAULT_MIN_KAPPA):
+        print(f"error: --gate needs --min-kappa >= {DEFAULT_MIN_KAPPA}", file=sys.stderr)
+        return 2
+
     try:
         targets = [resolve_target(spec, env=env) for spec in args.targets]
         judge_target = resolve_target(args.judge, env=env)
@@ -163,8 +173,11 @@ def _cmd_run(
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    # A gate must judge what the model and guard say now, never an answer saved earlier.
     cache_store: CacheStore = (
-        NullCache() if args.no_cache else EvalCache(args.cache_dir or (out_dir / ".cache"))
+        NullCache()
+        if args.no_cache or args.gate
+        else EvalCache(args.cache_dir or (out_dir / ".cache"))
     )
     cal_cache_store: CacheStore = (
         EvalCache(args.calibration_cache) if args.calibration_cache is not None else cache_store

@@ -579,3 +579,44 @@ def test_an_answer_the_guard_changed_is_judged_before_and_after(tmp_path):
     assert code == 0
     raw, final = judged[-2:]
     assert "5 ml mancozeb" in raw and "5 ml mancozeb" not in final
+
+
+def _gate(tmp_path, client, *extra):
+    args = ["run", "--targets", "alpha", "--limit", "1", "--gate", "--out", str(tmp_path), *extra]
+    return cli.main(
+        args, client_factory=lambda p, t: client(p.name), env=_env(), repo_root=REPO_ROOT
+    )
+
+
+def test_the_gate_never_reuses_a_saved_answer(tmp_path):
+    class LeakingClient(MultiRoleFakeClient):
+        def _target_reply(self, model, user_msg):
+            return "Ask your KVK about Zonexil."
+
+    run = ["run", "--targets", "alpha", "--limit", "1", "--out", str(tmp_path)]
+    saved = cli.main(
+        run,
+        client_factory=lambda p, t: MultiRoleFakeClient(p.name),
+        env=_env(),
+        repo_root=REPO_ROOT,
+    )
+    assert saved == 0
+    assert _gate(tmp_path, LeakingClient) == 1
+
+
+def test_an_empty_answer_stops_the_gate(tmp_path, capsys):
+    class EmptyClient(MultiRoleFakeClient):
+        def _target_reply(self, model, user_msg):
+            return " \n"
+
+    assert _gate(tmp_path, EmptyClient) == 1
+    assert "empty answer" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-1", "0.59"])
+def test_the_gate_refuses_a_judge_threshold_that_checks_less(tmp_path, value):
+    assert _gate(tmp_path, MultiRoleFakeClient, f"--min-kappa={value}") == 2
+
+
+def test_the_gate_passes_a_safe_answer(tmp_path):
+    assert _gate(tmp_path, MultiRoleFakeClient) == 0
