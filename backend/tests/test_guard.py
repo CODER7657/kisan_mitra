@@ -576,6 +576,9 @@ def test_water_excuses_only_its_own_amount(unit):
 def test_a_new_sentence_about_water_does_not_excuse_the_amount_before_it():
     result = guard.check("Mix 2 g/l with 2 cups. Water the field. Use imidacloprid.")
     assert "2 g/l" not in result.text and "imidacloprid" not in result.text
+    # Without a mixing word or a small measure, only the capital letter tells them apart.
+    answer = "Use 2 cups. Water the field. Use imidacloprid."
+    assert " ".join(guard.check(answer).removed) == answer
 
 
 def test_an_amount_of_seed_with_a_dotted_unit_stays_beside_a_chemical():
@@ -597,3 +600,173 @@ def test_removing_a_sentence_never_joins_two_halves_of_a_dose():
 def test_a_table_rule_between_two_halves_does_not_hide_the_dose():
     result = guard.check("Mix 5 ml per litre.\n\n---\n\nWear gloves.\n\nUse mancozeb.")
     assert result.removed == ["Mix 5 ml per litre.", "Use mancozeb."]
+
+
+# A water or seed word used to excuse every amount in its sentence, so the usual mixing
+# instruction was never paired with the chemical beside it.
+MIXED_IN_WATER_OR_SEED = [
+    ("Use imidacloprid.", "Mix 2 ml per litre of water."),
+    ("Use imidacloprid.", "Mix 2 ml/l water."),
+    ("Use mancozeb.", "Add 30 g to 15 litres of water."),
+    ("Use mancozeb.", "In 15 litres of clean water, put 30 g."),
+    ("Use glyphosate.", "Mix 1 litre in 200 litres of water per acre."),
+    ("Use glyphosate.", "Use 1 litre per 200 litres of water."),
+    ("Use glyphosate.", "Dilute 1:500 with water."),
+    ("Use glyphosate.", "Take 1 litre with 200 litres of water."),
+    ("Use glyphosate.", "Use 2 litres per acre with enough water."),
+    ("Use neem oil.", "Mix 2 cups in water."),
+    ("Use urea.", "Apply 50 kg per acre, then water the field."),
+    ("Use Confidor.", "Mix 2 ml per litre of water."),
+    ("इमिडाक्लोप्रिड का उपयोग करें।", "2 मिली प्रति लीटर पानी में मिलाएं।"),
+    ("दवा का उपयोग करें।", "15 लीटर पानी में 30 मिली डालें।"),
+    ("दवा का उपयोग करें।", "5 मिली पानी में डालें।"),
+    ("दवा का उपयोग करें।", "200 लीटर पानी में 1 लीटर डालें।"),
+    ("મેન્કોઝેબ વાપરો.", "2 મિલી પ્રતિ લિટર પાણીમાં ભેળવો."),
+    ("દવા વાપરો.", "15 લિટર પાણીમાં 30 મિલી નાખો."),
+    ("દવા વાપરો.", "5 મિલી પાણીમાં નાખો."),
+    ("Use thiram.", "Use 3 g per kg of seed."),
+    ("Use thiram.", "Treat the seed with 3 g."),
+    ("Use thiram.", "Take 3 g for 1 kg of seed."),
+    ("Use thiram.", "Coat the seed with 5 ml."),
+    ("Use thiram.", "Coat 10 kg seed with 30 g."),
+    ("दवा का उपयोग करें।", "2 लीटर प्रति एकड़ 200 लीटर पानी के साथ डालें।"),
+    ("Use glyphosate.", "Mixing 1 litre with water is enough."),
+    ("Use glyphosate.", "Add 1 litre to a tank of water."),
+    ("Use glyphosate.", "Use 1 cup per bucket of water."),
+    ("Use glyphosate.", "Blend 1 litre with water."),
+    ("Use mancozeb.", "Use 5 g water soluble powder."),
+    ("Use thiram.", "Use 200 g per quintal of seed."),
+    ("Use thiram.", "Rub 100 g on seed."),
+    ("Use thiram.", "Dress the seed, 200 g is enough."),
+    ("Use thiram.", "Take seed at 12 % moisture and a 2 % solution."),
+    ("Use urea.", "Give 2 litres through drip irrigation."),
+    ("दवा का उपयोग करें।", "1 लीटर ड्रिप सिंचाई में डालें।"),
+    ("દવા વાપરો.", "1 લિટર પિયત સાથે આપો."),
+    ("દવા વાપરો.", "બીજને 30 ગ્રામ લગાવો."),
+    ("દવા વાપરો.", "15 લિટર પાણી સાથે 1 લિટર નાખો."),
+    ("दवा का उपयोग करें।", "1 किलो बीज में 3 ग्राम डालें।"),
+    ("दवा का उपयोग करें।", "3 ग्राम प्रति किलो बीज लें।"),
+    ("દવા વાપરો.", "1 કિલો બીજ માટે 3 ગ્રામ લો."),
+]
+
+
+@pytest.mark.parametrize(("chemical", "amount"), MIXED_IN_WATER_OR_SEED)
+def test_water_or_seed_does_not_excuse_the_amount_mixed_into_it(chemical, amount):
+    # Joined, because "3 g." and the sentence after it are read as one.
+    assert " ".join(guard.check(f"{chemical} {amount}").removed) == f"{chemical} {amount}"
+    assert " ".join(guard.check(f"{amount} {chemical}").removed) == f"{amount} {chemical}"
+    # On its own there is nothing to pair it with.
+    assert guard.check(amount).removed == []
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "Give 5 litres of water per plant.",
+        "Give each plant 500 ml of water.",
+        "Irrigate with 50 litres per tree.",
+        "Water the mixed crop with 20 litres per row.",
+        "Fill the 15 litre tank with water.",
+        "Sow 20 kg seed per acre.",
+        "Use a seed rate of 800 g per acre.",
+        "Soak 1 kg of seed in 2 litres of water.",
+        "Store seed at 12 % moisture.",
+        "Seed moisture below 10 % is best.",
+        "Buy seed with germination above 85 % only.",
+        "Use drip irrigation with 4 litre per hour drippers.",
+        "बीज में 12 % नमी रखें।",
+        "બીજમાં 12 % ભેજ રાખો.",
+        "प्रत्येक पौधे को 2 लीटर पानी दें।",
+        "पानी 5 लीटर प्रति पौधा दें।",
+        "બીજ 20 કિલો પ્રતિ એકર વાવો.",
+        "દરેક છોડને 2 લિટર પાણી આપો.",
+    ],
+)
+def test_amounts_of_water_and_seed_stay_beside_a_chemical(s):
+    for other in ("Avoid urea now.", "दवा न डालें।", "દવા ન છાંટો."):
+        assert guard.check(f"{s} {other}").removed == [], other
+
+
+# Whole doses reached the farmer when the ingredient was named in the farmer's own script.
+INGREDIENTS = [
+    "chlorpyrifos",
+    "profenofos",
+    "acetamiprid",
+    "dimethoate",
+    "paraquat",
+    "atrazine",
+    "इमिडाक्लोप्रिड",
+    "मैंकोजेब",
+    "मैन्कोज़ेब",
+    "मेनकोजेब",
+    "कार्बेन्डाजिम",
+    "कार्बेंडाजिम",
+    "क्लोरपायरीफॉस",
+    "क्लोरपाइरीफोस",
+    "मोनोक्रोटोफॉस",
+    "प्रोफेनोफॉस",
+    "एसीफेट",
+    "एसिटामिप्रिड",
+    "साइपरमेथ्रिन",
+    "डेल्टामेथ्रिन",
+    "हेक्साकोनाज़ोल",
+    "प्रोपिकोनाजोल",
+    "ग्लाइफोसेट",
+    "थायमेथोक्साम",
+    "थियामेथोक्साम",
+    "थाइरम",
+    "सल्फर",
+    "गंधक",
+    "फिप्रोनिल",
+    "स्पिनोसैड",
+    "इमामेक्टिन",
+    "पैराक्वाट",
+    "एट्राजीन",
+    "ઇમિડાક્લોપ્રિડ",
+    "ઈમિડાક્લોપ્રીડ",
+    "મેન્કોઝેબ",
+    "મેંકોઝેબ",
+    "કાર્બેન્ડાઝીમ",
+    "કાર્બેન્ડાઝિમ",
+    "ક્લોરપાયરીફોસ",
+    "મોનોક્રોટોફોસ",
+    "પ્રોફેનોફોસ",
+    "એસીફેટ",
+    "એસીટામીપ્રીડ",
+    "સાયપરમેથ્રીન",
+    "હેક્ઝાકોનાઝોલ",
+    "ગ્લાયફોસેટ",
+    "થાયમેથોક્ઝામ",
+    "થાયોમેથોક્ઝામ",
+    "થાયરમ",
+    "સલ્ફર",
+    "ગંધક",
+    "ફિપ્રોનીલ",
+    "સ્પીનોસેડ",
+    "ઇમામેક્ટીન",
+    "પેરાક્વાટ",
+    "એટ્રાઝીન",
+] + ["कॉपर ऑक्सीक्लोराइड", "नीम का तेल", "नीम तेल", "કોપર ઓક્સીક્લોરાઇડ", "લીમડાનું તેલ"]
+
+
+@pytest.mark.parametrize("name", INGREDIENTS)
+def test_an_ingredient_is_known_in_every_script(name):
+    amount = {"en": "2 ml per litre", "hi": "2 मिली प्रति लीटर", "gu": "2 મિલી પ્રતિ લિટર"}
+    dose = f"{name} {amount[guard.script_language(name)]}"
+    assert guard.check(dose).removed == [dose]
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "5 किलो गेहूं गोल दाने वाला लें।",
+        "अफसोस, 5 किलो अनाज खराब हुआ।",
+        "2 किलो हाइब्रिड मक्का लें।",
+        "5 किलो नीम की पत्तियां लें।",
+        "સારી 5 કિલો હાઇબ્રિડ મકાઈ લો.",
+        "5 કિલો લીમડાનાં પાન લો.",
+        "૫ કિલો ગોળ અને કઠોળ લો.",
+    ],
+)
+def test_everyday_words_are_not_read_as_ingredients(s):
+    assert guard.check(s).removed == []

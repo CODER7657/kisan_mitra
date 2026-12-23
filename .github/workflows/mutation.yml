@@ -21,7 +21,7 @@ jobs:
       run:
         working-directory: backend
     env:
-      # Measured 299 of 306 mutants caught (97.7%) on 2026-12-23; the floor leaves a margin
+      # Measured 327 of 338 mutants caught (96.7%) on 2026-12-23; the floor leaves a margin
       # for new code whose first tests miss a mutant, without letting the score slide.
       MUTATION_FLOOR: "90"
     steps:
